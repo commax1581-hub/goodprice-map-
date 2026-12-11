@@ -52,6 +52,10 @@ def queries(r, q):
         return [q]                                  # 이미 지역이 있거나 배정 시도를 모르면 손대지 않는다
     if re.search(r'[시군구]$', q.split()[0]):       # '포항시 남구 ○○로' — 시군구는 이미 있다
         return [f'{sido} {q}']
+    parts = q.split()
+    if len(parts) > 2 and re.search(r'[시군구]$', parts[1]):
+        # '경상북포 포항시 남구 ○○로' — 첫 낱말은 깨진 시도(원천 오타)로 보고 배정 시도로 바꿔 먼저 묻는다(2026-12-11 원본 1행)
+        return list(dict.fromkeys([f"{sido} {' '.join(parts[1:])}", f'{sido} {sgg} {q}'.replace('  ', ' ').strip(), f'{sido} {q}']))
     return list(dict.fromkeys([f'{sido} {sgg} {q}'.replace('  ', ' ').strip(), f'{sido} {q}']))
 
 
