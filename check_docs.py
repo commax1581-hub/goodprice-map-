@@ -83,8 +83,13 @@ for p in sorted(DOCS.glob('*.md')):
 
 # 4. 장 참조: 문서에 적힌 "사례지식 N-N"이 실제 장 제목으로 있는지
 case_secs = set(re.findall(r'^### (\d+-\d+)\. ', case_text, re.M))
-for f in md_files + modules:
+for f in md_files:
     for m in re.finditer(r'사례지식(?:\]\(사례지식\.md\))?\s*((?:\d+-\d+)(?:\s*[·,]\s*\d+-\d+)*)', read(f)):
+        for sec in re.findall(r'\d+-\d+', m.group(1)):
+            if sec not in case_secs: FAIL(f'사례지식에 없는 장 "{sec}" 참조: {rel(f)}')
+# 모듈은 세 프로젝트 공용이라 '사례지식 6-47'이 화장실 것일 수 있다 → 착한가격 사례지식으로 링크한 것만 대조(2026-12-11)
+for f in modules:
+    for m in re.finditer(r'\]\([./]*착한식당/docs/사례지식\.md\)\s*((?:\d+-\d+)(?:\s*[·,]\s*\d+-\d+)*)', read(f)):
         for sec in re.findall(r'\d+-\d+', m.group(1)):
             if sec not in case_secs: FAIL(f'사례지식에 없는 장 "{sec}" 참조: {rel(f)}')
 

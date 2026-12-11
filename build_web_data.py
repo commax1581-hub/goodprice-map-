@@ -1,7 +1,7 @@
 """앱용 경량 데이터 생성 — 시도별 분할, 필드 축약
 결과: app/data/index.json, app/data/<코드>.json
 """
-import json, re
+import json, math, re
 from pathlib import Path
 import pandas as pd
 
@@ -56,6 +56,16 @@ df = pd.DataFrame(rows)
 df = df.fillna('')
 
 out_index = []
+no_coord = []          # 좌표를 못 정한 곳(fix_coords가 '미확보'로 남김) — 지도·목록에서 뺀다(틀린 핀보다 없는 핀, 버그이력 #60)
+
+
+def has_coord(d):
+    try:
+        y, x = float(d['위도']), float(d['경도'])
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(y) and math.isfinite(x) and y != 0 and x != 0      # 'nan'은 float로 읽혀도 좌표가 아니다
+
 for sido, code in SIDO.items():
     g = df[df.시도 == sido]
     if not len(g):
@@ -63,6 +73,8 @@ for sido, code in SIDO.items():
     items = []
     for r in g.itertuples(index=False):
         d = r._asdict()
+        if not has_coord(d):
+            no_coord.append(d['관리번호']); continue
         fac = sorted({label for key, label in FAC if d.get(key) == 'Y'})
         menus = [[clean(m['명']), m['가격'], 1 if m.get('지정') else 0] for m in (d['메뉴목록'] or [])]
         items.append({
@@ -93,10 +105,11 @@ meta = {'updated': '2026-09-20',
         # 데이터 파일 주소에 붙이는 판 번호 — 기준일이 같아도 파일 내용이 바뀌면 브라우저가 새로 받게(배포전 체크리스트)
         'ver': hashlib.sha1(b''.join((OUT / f"{s['code']}.json").read_bytes() for s in out_index)).hexdigest()[:8],
         'source': '공공데이터포털 행정안전부_착한가격업소 현황 + goodprice.go.kr',
-        'total': int(len(df)), 'sido': out_index,
+        'total': int(len(df)) - len(no_coord), 'sido': out_index,
         'alias': {k: v for k, v in alias.items() if v in set(df.관리번호)},
         'upjong': df.업종.value_counts().to_dict(),
         'sub': {k: int(v) for k, v in df[df.세부분류 != ''].세부분류.value_counts().items()}}
 json.dump(meta, open(OUT / 'index.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-print('\n총', len(df), '건 / 합계',
+print(f'좌표 없음 → 지도·목록에서 뺌 {len(no_coord)}곳' + (f' 예: {no_coord[:5]}' if no_coord else ''))   # 0이어도 찍는다
+print('\n총', len(df) - len(no_coord), '건 / 합계',
       round(sum(s['size'] for s in out_index), 1), 'MB')
