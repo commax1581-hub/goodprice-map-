@@ -86,5 +86,20 @@ s = fake({'K:서구 시험분식': [P('시험분식', '인천 서해구 거북�
 hit, _ = F.pick(ib, s)
 eq(hit and hit['좌표출처'], 'kakao_place', '장소검색: 인천 서구 업소가 서해구 결과를 받아들임(옛 이름 비교로는 놓치던 것)')
 
+# 4. 보정 기록 합치기 — 다시 본 업소만 바꾸고 나머지(수기 보정 기록 포함)는 그대로(실제 파일은 읽기만)
+import pandas as pd
+ovp = Path(__file__).parent / 'data/processed/coord_overrides.csv'
+if ovp.exists():
+    old = pd.read_csv(ovp, dtype=str).fillna('')
+    first = old.iloc[0]['관리번호']
+    new = pd.DataFrame([{**old.iloc[0].to_dict(), '비고': '다시 봄'}, {'관리번호': 'GP_TEST_NEW', '비고': '새로 봄'}])
+    mg = F.merge_overrides(old, new)
+    eq(len(mg), len(old) + 1, f'합치기: {len(old)}줄 + 새 업소 1줄 (다시 본 업소는 줄 수 그대로)')
+    eq(mg[mg['관리번호'] == first]['비고'].tolist(), ['다시 봄'], '다시 본 업소는 새 줄로 바뀜(중복 없음)')
+    keep = old[old['관리번호'] != first]
+    eq(mg[mg['관리번호'].isin(keep['관리번호'])].sort_values('관리번호')['비고'].tolist(),
+       keep.sort_values('관리번호')['비고'].tolist(), '★ 나머지 줄의 비고(수기 보정 기록)는 그대로')
+eq(F.merge_overrides(pd.DataFrame(), pd.DataFrame([{'관리번호': 'A'}]))['관리번호'].tolist(), ['A'], '옛 파일이 없으면 새 줄만')
+
 print(f'fix_coords 지역 검사 시험 {ok}개 통과' + (f', {fail}개 실패' if fail else ''))
 sys.exit(1 if fail else 0)

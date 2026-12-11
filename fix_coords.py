@@ -14,7 +14,7 @@
   - 버린 수·미확보로 남긴 수를 매번 찍는다(0이어도).
 판정 함수(queries·region_ok·pick)는 망·파일 없이 시험한다: python test_fix_coords_region.py
 """
-import re, sys, time
+import os, re, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -107,6 +107,16 @@ def pick(r, search):
     return None, rejected
 
 
+def merge_overrides(old, new):
+    """보정 기록 합치기 — 이번에 다시 본 업소(new의 관리번호)의 줄만 바꾸고, 나머지 줄(수기 보정 기록 포함)은 그대로 둔다.
+    전에는 미확보가 1곳만 있어도 파일을 통째로 새로 써 236줄의 비고·수기 보정이 사라질 수 있었다(2026-12-11)."""
+    import pandas as pd
+    if old is None or not len(old):
+        return new.reset_index(drop=True)
+    keep = old[~old['관리번호'].isin(set(new['관리번호']))]
+    return pd.concat([keep, new], ignore_index=True).fillna('')
+
+
 def main():
     import pandas as pd, requests
     key = dict(l.strip().split('=', 1) for l in open(ROOT / '.env', encoding='utf-8') if '=' in l)['KAKAO_REST_KEY']
@@ -147,7 +157,13 @@ def main():
         print('보정할 업소 없음 — coord_overrides.csv는 그대로 둔다(수기 보정 기록 보존)')
         return
     ov = pd.DataFrame(rows)
-    ov.to_csv(ROOT / 'data/processed/coord_overrides.csv', index=False, encoding='utf-8-sig')
+    path = ROOT / 'data/processed/coord_overrides.csv'
+    old = pd.read_csv(path, dtype=str).fillna('') if path.exists() else pd.DataFrame()
+    merged = merge_overrides(old, ov)
+    part = path.with_name(path.name + '.part')               # 다 쓰고 바꿔 넣기(공통지식 백업 규칙과 같은 꼴)
+    merged.to_csv(part, index=False, encoding='utf-8-sig')
+    os.replace(part, path)
+    print(f'coord_overrides.csv: 이번에 다시 본 {len(ov)}줄 바꿈 · 그 밖의 {len(merged) - len(ov)}줄(수기 보정 기록 포함) 그대로')
     print(ov.좌표출처.replace('', '실패').value_counts().to_dict())
     idx = m.set_index('관리번호')
     for _, r in ov[ov.위도 != ''].iterrows():

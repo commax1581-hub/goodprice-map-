@@ -88,6 +88,38 @@ if wrong: FAIL('시군구 코드의 시도가 파일의 시도와 다름', wrong
 dupname = [(c, n) for c, rows in by_sido.items() for n in {r['g'] for r in rows} if len({r['gc'] for r in rows if r['g'] == n}) > 1]
 if dupname: FAIL('같은 시도 안에서 한 이름이 여러 코드', dupname)
 
+# 5-2. 지역 밖 핀 (버그이력 #60, 공통지식 모듈 공공데이터-파이프라인 6-1 규칙 3 — 수를 매번 찍는다, 0이어도)
+#  ① 카카오로 받은 좌표(fix_coords): 카카오 주소의 시도가 그 업소 시도와 다르면 경고(코드로 비교 — 개편 이름은 같은 곳)
+#  ② 시군구 중앙값에서 50km 넘는 핀: 확인된 섬은 빼고 경고(새로 생기면 눈으로 가린 뒤 KNOWN_FAR에 더한다)
+import math as _math, statistics as _st
+sys.path.insert(0, str((ROOT / '../공통지식/기준자료/행정구역').resolve()))
+from regions import sido_code as _sido_code
+KNOWN_FAR = {'GP09872', 'GP09873', 'GP09874', 'GP09875',      # 인천 옹진군 백령면·영흥면 — 섬(2026-12-11 확인)
+             'GP11771', 'GP11932', 'GP11960'}                 # 제주시 추자면 — 섬
+FAR_KM = 50
+_ovp = ROOT / 'data' / 'processed' / 'coord_overrides.csv'
+_by_id = {i['i']: i for i in items}
+kakao_out = []
+if _ovp.exists():
+    for r in _csv.DictReader(open(_ovp, encoding='utf-8-sig')):
+        it = _by_id.get(r['관리번호'])
+        ka = (r.get('카카오주소') or '').split()
+        if it and ka and r.get('위도') and _sido_code(ka[0]) not in ('', it['_s']):
+            kakao_out.append(f"{r['관리번호']} {it['n']}: 배정 {it['_s']} ↔ 카카오 {ka[0]}")
+if kakao_out: WARN(f'카카오로 받은 좌표의 시도가 업소 시도와 다름 {len(kakao_out)}곳 — fix_coords 결과 확인', kakao_out)
+_groups = {}
+for i in items: _groups.setdefault(i['gc'].split(':')[0], []).append(i)
+far = []
+for _g in _groups.values():
+    my, mx = _st.median(i['y'] for i in _g), _st.median(i['x'] for i in _g)
+    for i in _g:
+        d = _math.hypot((i['x'] - mx) * 111.32 * _math.cos(_math.radians((i['y'] + my) / 2)), (i['y'] - my) * 110.54)
+        if d > FAR_KM: far.append((i['i'], round(d), i['g'], i['n']))
+far_new = [f for f in far if f[0] not in KNOWN_FAR]
+if far_new: WARN(f'시군구 중앙값에서 {FAR_KM}km 넘는 핀 {len(far_new)}곳(확인된 섬 제외) — 섬·경계인지 눈으로 보고 KNOWN_FAR에 더하거나 좌표 고치기', far_new)
+region_line = (f'지역 밖 핀: 카카오 좌표 시도 불일치 {len(kakao_out)}곳 · 중앙값 {FAR_KM}km 밖 {len(far)}곳'
+               f'(확인된 섬 {len(far) - len(far_new)} · 새로 {len(far_new)})')
+
 # 6. 영업시간 (버그이력 #24)
 same = [i['n'] for i in items if i['o'] and i['o'] == i['c']]
 if same: FAIL('오픈=마감(24시간으로 잘못 표시됨)', same)
@@ -118,6 +150,7 @@ if newc: WARN('시도 줄임말 사전(intro.js SIDO_ALIAS)에 없는 시도 —
 
 # 결과
 print(f"\n검사 대상 {len(items):,}곳 · 기준일 {meta.get('updated')}")
+print('  ' + region_line)                                     # 0이어도 찍는다(모듈 6-1 규칙 3)
 for w in warns: print('  WARN', w)
 for f in fails: print('  FAIL', f)
 if fails:
