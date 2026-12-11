@@ -72,7 +72,20 @@ def to_int(v):
 
 
 # ---------- 로드 ----------
-csv = pd.read_csv(RAW / 'datagokr_goodprice.csv', dtype=str, encoding='cp949').fillna('')
+def read_datagokr(p):
+    """공공데이터 CSV — 판마다 인코딩이 다르다(2026-09까지 cp949, 2026-09-30판부터 UTF-8). 연락처 열은 09-30판에서 없어짐."""
+    for enc in ('utf-8-sig', 'cp949'):
+        try:
+            return pd.read_csv(p, dtype=str, encoding=enc).fillna('')
+        except UnicodeDecodeError:
+            pass
+    raise SystemExit(f'공공데이터 CSV 인코딩을 못 읽음: {p}')
+
+
+csv = read_datagokr(RAW / 'datagokr_goodprice.csv')
+if '연락처' not in csv.columns:
+    csv['연락처'] = ''
+    print('공공데이터 CSV에 연락처 열 없음 → 전화번호는 공식 사이트 값만 씀')
 xl = pd.read_excel(RAW / f'goodprice_excel_전국_{STAMP}.xls', header=2, dtype=str).fillna('')
 mp = pd.DataFrame(json.load(open(RAW / f'goodprice_map_{STAMP}.json', encoding='utf-8'))['items']).fillna('')
 
@@ -173,13 +186,18 @@ for i, r in csv.iterrows():
            '주소': r['주소'], '전화번호': r['연락처']}
     for k in range(1, 5):
         rec[f'메뉴{k}'] = r[f'메뉴{k}']; rec[f'가격{k}'] = to_int(r[f'가격{k}'])
+    rec['전화출처'] = '공공데이터' if rec['전화번호'].strip() else ''
     if rec['출처'] == '공공데이터+사이트':
-        rec.update(base_site_fields(site.loc[r.site_idx]))
+        s = site.loc[r.site_idx]
+        rec.update(base_site_fields(s))
+        # 전화번호는 공식 사이트 우선(공개 정보, 사업주 휴대폰 포함 — 2026-12-11 사용자 결정)
+        if s['업소 전화번호'].strip():
+            rec['전화번호'], rec['전화출처'] = s['업소 전화번호'].strip(), '사이트'
     rows.append(rec)
 
 for j, s in site[~site.index.isin(used_site)].iterrows():
     rec = {'출처': '사이트만', '매칭방법': '-', '시도': s['sido'], '원천시도': '', '시군구': s['sgg'],
-           '업종': s['업종명'], '업소명': s['업소명'], '주소': s['주소'], '전화번호': s['업소 전화번호'],
+           '업종': s['업종명'], '업소명': s['업소명'], '주소': s['주소'], '전화번호': s['업소 전화번호'], '전화출처': '사이트' if s['업소 전화번호'].strip() else '',
            '메뉴1': s['주요품목'], '가격1': to_int(s['가격'])}
     rec.update(base_site_fields(s))
     rows.append(rec)
