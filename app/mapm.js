@@ -1,3 +1,4 @@
+(window.GPV = window.GPV || {}).mapm = '1798000018';   // 판 번호 — index.html의 GP_BUILD와 같아야 함(섞임 막기, #77). bump_ver.py가 함께 올림
 /* ===== 휴대폰 지도 탭: 지도를 넓게 (12-23) =====
    예전: 로고·지역·업종·조건·검색 다섯 줄 + 목록 절반 → 500×850에서 지도가 15%만 보였다.
    지금: 지도 위에 두 줄만 띄운다.
@@ -53,6 +54,23 @@ function mOnView(v) {                              // 탭을 옮기면 지도 �
 /* ── 화면 만들기 ── */
 function buildMapMobile() {
   if (M.built || !$('.mappane')) return;
+  // 판이 섞여도(#71·#77) 깨지지 않게: 판 번호가 아니라 '실제로 쓸 수 있는가'로 정한다.
+  //  - 쓰는 함수가 다 있고 CSS가 휴대폰 새 화면용(위 막대를 숨김)이면 → 새 화면을 만든다
+  //  - 아니면 → 만들지 않고 html.gp-nomap으로 옛 막대를 보인다(옛 CSS면 원래 보임). 판 맞추기는 index.html이 한 번 새로 받아 다시 연다
+  const deps = typeof PIN_COLOR === 'object' && typeof PIN_GLYPH === 'object' && typeof effSort === 'function' && typeof findItem === 'function'
+    && typeof renderFilterModal === 'function' && typeof repMenu === 'function' && typeof openNaviMenu === 'function' && typeof thumb === 'function'
+    && typeof upIcon === 'function' && typeof catLabel === 'function' && typeof fmtDist === 'function' && typeof won === 'function'
+    && typeof sggName === 'function' && typeof renderChips === 'function' && typeof highlightMarker === 'function' && typeof markerImage === 'function';
+  const cssNew = getComputedStyle(document.documentElement).getPropertyValue('--gpv').trim() !== '';   // 판 번호가 찍힌 CSS = 새 화면 규칙이 있는 판
+  if (!deps || !cssNew) { document.documentElement.classList.add('gp-nomap'); return; }
+  try { buildMapMobileDom(); }
+  catch (e) {                                       // 만들다 실패하면 만든 것을 걷고 옛 화면으로
+    console.warn('휴대폰 지도 새 화면을 만들지 못함 → 옛 화면', e);
+    ['#mfloat', '#mbtns', '#mfullbar', '#pincard', '#abDim', '.ab-head', '#mSortTx'].forEach(s => { const el = $(s); if (el) el.remove(); });
+    M.built = false; document.documentElement.classList.add('gp-nomap');
+  }
+}
+function buildMapMobileDom() {
   M.built = true;
   $('.mappane').insertAdjacentHTML('beforeend', `
     <div class="mfloat" id="mfloat">

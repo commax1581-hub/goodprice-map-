@@ -1,3 +1,4 @@
+:root{--gpv:"1798000018"}   /* 판 번호 — 섞임 막기(#77) */
 /* ===== 착한가격 지도 — 디자인 토큰 ===== */
 :root{
   --blue-900:#0F2E7A; --blue-700:#1B44A8; --blue-600:#1241BC; --blue-100:#E6EDFB;   /* 600 = 로고 색(#31, 12-22 — 예전 #2453C7) */
@@ -702,8 +703,9 @@ body{word-break:keep-all;overflow-wrap:anywhere}
 .mfloat,.mbtns,.mfullbar,.ab-head,.ab-dim,.msort{display:none}
 .pincard[hidden]{display:none!important}
 @media (max-width:760px){
-  .topbar,#chips,#subchips,.quickbar,.searchbar{display:none!important}
-  .areabar{display:none}
+  /* html.gp-nomap = 새 화면을 못 만든 경우(판 섞임): 옛 막대를 그대로 보인다(#77) */
+  html:not(.gp-nomap) .topbar,html:not(.gp-nomap) #chips,html:not(.gp-nomap) #subchips,html:not(.gp-nomap) .quickbar,html:not(.gp-nomap) .searchbar{display:none!important}
+  html:not(.gp-nomap) .areabar{display:none}
   .mappane{inset:0 0 var(--sheet-h,0px) 0}                  /* 지도는 목록 위까지만 → 카카오 로고가 목록에 가리지 않음 */
   .listpane.collapsed .list{display:block;overflow:hidden}
   .listpane.collapsed{transition:none}
@@ -799,6 +801,6 @@ body{word-break:keep-all;overflow-wrap:anywhere}
   .mb-zoom button{min-height:44px;font-size:22px}
   .mbtns.tight small{display:none}
   .mbtns.tight>button{min-height:44px}
-  .listhead #areaLabel{display:none}
+  html:not(.gp-nomap) .listhead #areaLabel{display:none}
   .listhead #count,.listhead #countUnit{white-space:nowrap}
 }

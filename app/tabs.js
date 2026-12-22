@@ -1,3 +1,12 @@
+(window.GPV = window.GPV || {}).tabs = '1798000018';   // 판 번호 — index.html의 GP_BUILD와 같아야 함(섞임 막기, #77). bump_ver.py가 함께 올림
+if (!window.GP_BUILD) {                       // 옛 index.html(판 점검이 없는 판)에 새 스크립트가 섞임(#71) → index만 새로 받아 한 번 다시 연다
+  let t = ''; try { t = sessionStorage.getItem('gpHealIdx') || ''; } catch (e) { t = 'x'; }
+  if (t !== window.GPV.tabs) {
+    try { sessionStorage.setItem('gpHealIdx', window.GPV.tabs);
+      Promise.race([fetch(location.pathname, { cache: 'reload' }).catch(() => { }), new Promise(r => setTimeout(r, 4000))]).then(() => location.reload());
+    } catch (e) { }
+  }
+}
 /* 저장소가 막힌 환경(쿠키 차단·일부 시크릿 모드)에서도 앱이 멈추지 않도록 메모리 저장으로 대체 */
 function safeStorage(name) {
   try { const s = window[name]; s.setItem('__t', '1'); s.removeItem('__t'); return; } catch (e) { }

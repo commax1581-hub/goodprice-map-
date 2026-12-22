@@ -25,8 +25,8 @@
 <meta name="apple-mobile-web-app-title" content="착한가격지도">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="app.css?v=1798000017">
-<link rel="stylesheet" href="pc.css?v=1798000017">
+<link rel="stylesheet" href="app.css?v=1798000018">
+<link rel="stylesheet" href="pc.css?v=1798000018">
 <script>
   /* 저장된 보기 설정을 첫 페인트 전에 입힌다(깜빡임 방지). 기본은 기기 설정을 따른다. */
   try {
@@ -123,13 +123,52 @@
 </div>
 
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6516210bcdd3c0a50b562ea3dedda4a3&libraries=services,clusterer&autoload=false" onerror="window.__kakaoFail=true"></script>
-<script src="tabs.js?v=1798000017"></script>
-<script src="home.js?v=1798000017"></script>
-<script src="mobile.js?v=1798000017"></script>
-<script src="mapm.js?v=1798000017"></script>
-<script src="pc.js?v=1798000017"></script>
-<script src="intro.js?v=1798000017"></script>
-<script src="app.js?v=1798000017"></script>
+<script>
+/* 배포 중 섞임 막기(#71·#77): 스크립트·CSS가 모두 이 판(GP_BUILD)인지 보고, 어긋나면 파일을 새로 받아 한 번만 다시 연다.
+   같은 판으로 이미 한 번 다시 열었으면 더 열지 않는다(끝없는 새로고침 방지). 판 번호는 bump_ver.py가 함께 올린다 */
+window.GP_BUILD = '1798000018';
+function gpBuildBad() {
+  const bad = [], G = window.GPV || {};
+  ['tabs', 'home', 'mobile', 'mapm', 'pc', 'intro', 'app'].forEach(f => { if (G[f] !== GP_BUILD) bad.push(f + '.js'); });
+  const cs = getComputedStyle(document.documentElement), css = v => cs.getPropertyValue(v).replace(/["'\s]/g, '');
+  if (css('--gpv') !== GP_BUILD) bad.push('app.css');
+  if (css('--gpv-pc') !== GP_BUILD) bad.push('pc.css');
+  return bad;
+}
+function gpHealOnce(bad) {
+  let tried = ''; try { tried = sessionStorage.getItem('gpHeal') || ''; } catch (e) { }
+  if (tried === GP_BUILD) return false;                 // 이 판으로 이미 한 번 다시 열었다 → 더 안 함
+  try { sessionStorage.setItem('gpHeal', GP_BUILD); } catch (e) { return false; }   // 기록 못 하면 되풀이될 수 있으니 안 함
+  const urls = [location.pathname, ...[...document.scripts, ...document.querySelectorAll('link[rel=stylesheet]')]
+    .map(e => e.src || e.href).filter(u => u && u.startsWith(location.origin))];
+  const get = u => Promise.race([fetch(u, { cache: 'reload' }).catch(() => { }), new Promise(r => setTimeout(r, 4000))]);
+  Promise.all(urls.map(get)).then(() => location.reload());
+  return true;
+}
+function gpStaleNote() {                                // 다시 열 수 없을 때: 빈 화면 대신 안내 + 직접 새로고침 단추(자동 되풀이 없음)
+  if (document.getElementById('gpStale')) return;
+  const d = document.createElement('div'); d.id = 'gpStale'; d.setAttribute('role', 'alert');
+  d.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:9999;padding:14px 16px;border-radius:14px;background:#1241BC;color:#fff;font:600 15px/1.5 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3)';
+  d.innerHTML = '새 판을 받는 중이라 화면이 덜 그려졌을 수 있습니다. <button style="margin-left:6px;min-height:44px;padding:0 14px;border-radius:999px;border:0;background:#fff;color:#1241BC;font-weight:800">새로고침</button>';
+  d.querySelector('button').onclick = () => location.reload();
+  (document.body || document.documentElement).appendChild(d);
+}
+function gpOnError() { if (gpBuildBad().length && !window.GP_HEALING) gpStaleNote(); }
+addEventListener('error', gpOnError); addEventListener('unhandledrejection', gpOnError);
+</script>
+<script src="tabs.js?v=1798000018"></script>
+<script src="home.js?v=1798000018"></script>
+<script src="mobile.js?v=1798000018"></script>
+<script src="mapm.js?v=1798000018"></script>
+<script src="pc.js?v=1798000018"></script>
+<script src="intro.js?v=1798000018"></script>
+<script src="app.js?v=1798000018"></script>
+<script>(function () {                    // 모든 스크립트를 읽은 뒤 판 확인
+  const bad = gpBuildBad(); if (!bad.length) return;
+  console.warn('판이 섞임:', bad.join(', '), '→ 새로 받기');
+  if (gpHealOnce(bad)) window.GP_HEALING = true;        // 곧 다시 열림
+  else window.GP_STALE = bad;                           // 다시 열지 않으면 휴대폰 새 화면만 쉬고 옛 화면으로 둔다(오류가 나면 안내)
+})();</script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>

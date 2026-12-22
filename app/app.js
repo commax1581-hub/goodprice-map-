@@ -1,3 +1,13 @@
+(window.GPV = window.GPV || {}).app = '1798000018';   // 판 번호 — index.html의 GP_BUILD와 같아야 함(섞임 막기, #77). bump_ver.py가 함께 올림
+// 옛 index.html에 새 스크립트가 섞임 — tabs.js도 같은 일을 한다(어느 쪽이 옛 판일지 몰라 둘 다, 같은 표시로 한 번만)
+if (!window.GP_BUILD) {                       // 옛 index.html(판 점검이 없는 판)에 새 스크립트가 섞임(#71) → index만 새로 받아 한 번 다시 연다
+  let t = ''; try { t = sessionStorage.getItem('gpHealIdx') || ''; } catch (e) { t = 'x'; }
+  if (t !== window.GPV.app) {
+    try { sessionStorage.setItem('gpHealIdx', window.GPV.app);
+      Promise.race([fetch(location.pathname, { cache: 'reload' }).catch(() => { }), new Promise(r => setTimeout(r, 4000))]).then(() => location.reload());
+    } catch (e) { }
+  }
+}
 /* ===== 착한가격 지도 — 프로토타입 ===== */
 const S = {
   meta: null, items: [], filtered: [], sido: '11', sgg: '', upjong: '', sub: '',
