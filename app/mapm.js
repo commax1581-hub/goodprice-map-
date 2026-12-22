@@ -120,7 +120,9 @@ function placeMobile() {                           // 휴대폰 ↔ PC 너비가
   const on = isMobile(), search = $('#q').closest('.search'), note = $('#smartNote');
   if (!M.ph) M.ph = $('#q').placeholder;
   if (on) { $('#mfSearch').appendChild(search); $('#mfloat').appendChild(note); $('#q').placeholder = '메뉴·업소 검색'; }
-  else { $('.searchbar').insertBefore(search, $('.searchbar').firstChild); $('.searchbar').appendChild(note); $('#q').placeholder = M.ph; cardHide(); setFull(false); document.body.classList.remove('areaopen'); }
+  else {
+    if (S.upjong.includes(',')) { S.upjong = S.upjong.split(',')[0]; renderChips(); setTimeout(apply, 0); }   // PC 업종 줄은 하나만 고름
+    $('.searchbar').insertBefore(search, $('.searchbar').firstChild); $('.searchbar').appendChild(note); $('#q').placeholder = M.ph; cardHide(); setFull(false); document.body.classList.remove('areaopen'); }
   if (S.map && S.zoomCtl) { if (on) S.map.removeControl(S.zoomCtl); else S.map.addControl(S.zoomCtl, kakao.maps.ControlPosition.RIGHT); }
   if (typeof setSheet === 'function') setSheet(on ? 'mini' : S.sheet || 'half');
   mAfterApply();
@@ -130,7 +132,8 @@ function placeMobile() {                           // 휴대폰 ↔ PC 너비가
 function mAfterApply() {
   if (!M.built) return;
   const sido = (S.meta && S.meta.sido.find(x => x.code === S.sido) || {}).name || '';
-  $('#mfAreaTx').textContent = S.radius && S.my ? `내 위치 ${S.radius}km`
+  const refName = (S.refLabel || '지정한 위치').replace(/\(.*\)/, '').replace(/ 가까운 곳$/, '').trim();   // 홈과 같은 이름(내 위치·지정한 곳·공유 업소)
+  $('#mfAreaTx').textContent = S.radius && S.my ? `${refName} ${S.radius}km`
     : sggName(S.sgg) || sido.replace(/(특별시|광역시|특별자치시|특별자치도|도)$/, '') || '지역';
   const n = S.fac.size + (S.maxPrice ? 1 : 0) + S.quick.size + (S.sub ? 1 : 0);
   $('#mfBadge').hidden = !n; $('#mfBadge').textContent = n;

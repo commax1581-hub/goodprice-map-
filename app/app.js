@@ -962,7 +962,7 @@ function hideDetail() {
     S.markerById[S.selMarkerId].setImage(markerImage(S.markerById[S.selMarkerId].__g, false)); S.selMarkerId = null;
   }
   if (wasShared) {                       // 공유 링크로 연 업소를 닫으면 그 업소 가까운 곳 목록(#35)
-    if (typeof setSheet === 'function' && isMobile()) setSheet('half');
+    if (typeof setSheet === 'function' && isMobile()) setSheet('mini');   // 휴대폰은 홈 입구와 같은 '작게'(12-23, #74) — 가까운 순 목록은 위 안내로 알림
     setSmartNote(`'${S.refLabel.replace(/ 가까운 곳$/, '')}' 가까운 착한가격업소 ${S.filtered.length.toLocaleString('ko-KR')}곳 — 가까운 순`, 6000);
   }
 }
