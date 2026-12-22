@@ -105,10 +105,12 @@ function renderHome() {
       <div class="home-brand">
         <img class="only-light" src="assets/logo-pill.png" alt="착한가격"><img class="only-dark" src="assets/logo-pill-dark.png" alt="착한가격">
         <div><b>지도</b><span>행정안전부 착한가격업소 공공데이터 기반</span></div>
-        <button class="icobtn vsbtn" id="homeTheme" aria-label="보기 설정(화면 밝기·글씨 크기)" title="보기 설정"><span aria-hidden="true">가</span></button>
+        <button class="icobtn vsbtn" id="homeTheme" aria-label="보기 설정(화면 밝기·글씨 크기)" title="보기 설정"><span aria-hidden="true">가</span><small aria-hidden="true">글씨</small></button>
       </div>
-      ${typeof installChip === 'function' ? installChip() : ''}
+      ${typeof installChip === 'function' && !STORE.get('recent').length ? installChip() : ''}   <!-- 업소를 한 번 본 뒤엔 더보기에만(#28) -->
       <button class="home-loc" id="homeLoc">📍 <b>${ref ? ref.label : '지역을 선택하세요'}</b> ${ref && ref.center ? '중심' : ''} 기준 <span>변경 ›</span></button>
+    </div>
+    <div class="home-searchbar">   <!-- 내리면 검색창 한 줄만 위에 붙는다(#28) -->
       <button class="home-search" id="homeSearch">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <span><b>어디서 뭘 찾으세요?</b><small>지역 · 메뉴 · 가격 · 문장으로 검색</small></span>
@@ -118,6 +120,7 @@ function renderHome() {
       `<button class="hcat ${HOME.upjong === v ? 'on' : ''}" data-uj="${v}"><span>${ic}</span>${t}</button>`).join('')}</nav>
     ${subs ? `<nav class="home-subs">${[['', '전체'], ...subs].map(([s, t]) =>
       `<button class="chip sub-chip" aria-pressed="${HOME.sub === s}" data-sub="${s}">${t}</button>`).join('')}</nav>` : ''}
+    ${revisitHTML()}
     ${(n => n ? `<a class="home-notice" href="${NOTICE_URL}" target="_blank" rel="noopener">
       <span class="ni">${n.icon}</span>
       <span class="nt"><b>${n.t}</b><small>공식 소식 · ${n.d || ''}</small></span><span class="na">›</span>
@@ -129,13 +132,32 @@ function renderHome() {
   bindHome();
 }
 
+/* 다시 갈 곳(#29): 저장 먼저, 그다음 최근 — 2~3곳과 전화 단추. 기록이 없으면 숨김.
+   기기 기록에 전화가 없으면(12-22 이전 기록) 지금 불러온 지역의 업소 자료에서 찾는다 */
+function revisitList() {
+  const seen = new Set(), out = [];
+  [...STORE.get('saved').map(x => ({ ...x, k: 'saved' })), ...STORE.get('recent').map(x => ({ ...x, k: 'recent' }))]
+    .forEach(x => { if (!seen.has(x.i) && out.length < 3) { seen.add(x.i); out.push(x); } });
+  return out;
+}
+function revisitHTML() {
+  const list = revisitList(); if (!list.length) return '';
+  const telOf = x => x.tel || (x.s === S.sido && (findItem(x.i) || {}).t) || '';
+  return `<section class="revisit"><h3>다시 갈 곳</h3><ul>${list.map(x => {
+    const tel = telOf(x);
+    return `<li><button class="rv-main" data-rv="${x.i}"><span class="rv-ic" title="${x.k === 'saved' ? '저장한 업소' : '최근 본 업소'}">${ico(x.k === 'saved' ? ICO.heart : ICO.clock, x.k === 'saved')}</span>
+      <span class="rv-tx"><b>${x.n}</b><small>${x.p != null ? won(x.p) + '원 ' + (x.m || '') : x.m || ''}${x.g ? ' · ' + x.g : ''}</small></span></button>
+      ${tel ? `<a class="rv-call" href="tel:${tel}" aria-label="${x.n}에 전화 ${tel}">${ico(ICO.call)}전화</a>` : ''}</li>`;
+  }).join('')}</ul></section>`;
+}
+
 function bindHome() {
   const el = $('#home');
   el.querySelectorAll('.hcat').forEach(b => b.onclick = () => { HOME.upjong = b.dataset.uj; HOME.sub = ''; renderHome(); });
   el.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { HOME.sub = b.dataset.sub; renderHome(); });
   el.querySelectorAll('.hc').forEach(c => c.onclick = () => {
     const it = S.items.find(i => i.i === c.dataset.id);
-    showView('map'); if (it) { apply(); openDetail(it); }
+    if (it) openFrom('home', it);
   });
   el.querySelectorAll('.hmore').forEach(b => b.onclick = () => {
     const d = (HOME._defs || []).find(x => x.key === b.dataset.sec); if (!d) return;
@@ -148,6 +170,9 @@ function bindHome() {
   };
   $('#homeLoc').onclick = () => goMapWith({}, true);
   if ($('#installChip')) $('#installChip').onclick = installApp;
+  el.querySelectorAll('[data-rv]').forEach(b => b.onclick = () => {
+    const x = revisitList().find(v => v.i === b.dataset.rv); if (x) openSnap(x, 'home');
+  });
   $('#homeTheme').onclick = openViewSheet;
 }
 
@@ -168,8 +193,22 @@ function goMapWith(a, pickLocation) {
   if (pickLocation) $('#pinBtn').click();
 }
 
-/* 화면 전환: home ↔ map */
-function showView(v) {
+/* 화면 전환: home ↔ map ↔ 저장·최근·더보기
+   휴대폰 뒤로가기(#30·#26, 12-22): 화면을 바꿀 때마다 기록을 남겨 뒤로가기가 앞 화면으로 돌아가게 한다.
+   기록 = {view, d(첫 화면에서 몇 걸음), root(첫 화면), scroll(떠날 때 내린 위치)}.
+   홈으로 갈 때 첫 화면이 홈이면 그 자리로 되돌아가(history.go) 홈에서 한 번 더 누르면 앱을 나간다. */
+const PAGE_EL = v => v === 'home' ? $('#home') : ['saved', 'recent', 'more'].includes(v) ? $('#pageView') : null;
+function rememberScroll() {                    // 지금 화면의 내린 위치를 지금 기록에 적어 둔다
+  const el = PAGE_EL(document.body.dataset.view);
+  if (el && history.state) history.replaceState({ ...history.state, scroll: el.scrollTop }, '', location.href);
+}
+function showView(v, o = {}) {
+  const prev = document.body.dataset.view, st = history.state || {};
+  if (!o.nav && prev !== v) {                  // 사용자가 화면을 바꿈 → 기록
+    rememberScroll();
+    if (v === 'home' && st.root === 'home' && st.d > 0) { history.go(-st.d); return; }   // popstate가 홈을 그림
+    history.pushState({ view: v, d: (st.d || 0) + 1, root: st.root || prev }, '', location.href);
+  }
   document.body.dataset.view = v;
   if (v === 'home') renderHome();
   if (v === 'saved' || v === 'recent') renderList2(v);
@@ -180,4 +219,12 @@ function showView(v) {
     if (!S.sel) fitMap();                    // 선택 업소가 없으면 현재 결과에 맞춰 이동
   }, 60);
   if (typeof renderTabbar === 'function') renderTabbar();
+  if (o.scroll != null && PAGE_EL(v)) requestAnimationFrame(() => { PAGE_EL(v).scrollTop = o.scroll; });
+}
+/* 홈·저장·최근에서 업소를 열 때: 지도 화면은 기록 없이 띄우고 상세만 기록 → 닫으면 연 화면·내린 위치로(#26) */
+function openFrom(view, it) {
+  rememberScroll();
+  S.detailFrom = view;
+  showView('map', { nav: true });
+  apply(); openDetail(it);
 }

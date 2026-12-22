@@ -18,7 +18,7 @@ const STORE = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } },
 };
 const snap = it => ({ i: it.i, s: S.sido, n: it.n, p: (repMenu(it) || [])[1] ?? null, m: (repMenu(it) || [''])[0], img: it.img,
-  u: it.u, sb: it.s, g: it.g, t: Date.now() });
+  u: it.u, sb: it.s, g: it.g, tel: it.t || '', t: Date.now() });   // tel = 홈 '다시 갈 곳' 전화 단추(#29)
 
 /* 저장(즐겨찾기) */
 const isSaved = id => STORE.get('saved').some(x => x.i === id);
@@ -37,11 +37,10 @@ function addRecent(it) {
 }
 
 /* 저장·최근 목록 카드 → 누르면 해당 지역을 불러와 상세 열기 */
-async function openSnap(x) {
+async function openSnap(x, from) {
   if (x.s !== S.sido) { S.center = null; S.my = null; await loadSido(x.s); renderArea(); }
   const it = findItem(x.i);
-  showView('map');
-  if (it) { apply(); openDetail(it); }
+  if (it) openFrom(from || document.body.dataset.view, it);   // 닫으면 연 화면(홈·저장·최근)으로
   else alert('이 업소는 최신 데이터에서 찾을 수 없습니다. 지정이 해제되었을 수 있습니다.');
 }
 function listView(title, key, emptyMsg) {
@@ -57,7 +56,8 @@ function listView(title, key, emptyMsg) {
             ${key === 'recent' ? `<span>${when(x.t)}</span>` : ''}</div></div>
         ${key === 'saved' ? `<button class="pv-del" data-del="${x.i}" aria-label="저장 해제">♥</button>` : ''}
       </li>`).join('')}</ul>`
-      : `<div class="pv-empty"><div>${key === 'saved' ? '♡' : '🕘'}</div>${emptyMsg}</div>`}`;
+      : `<div class="pv-empty"><div>${key === 'saved' ? '♡' : '🕘'}</div>${emptyMsg}
+          <button class="btn primary" id="pvNear">가까운 업소 보기</button></div>`}`;   // 빈 화면에 다음 단추(#34)
 }
 function renderList2(view) {
   const el = $('#pageView');
@@ -65,6 +65,7 @@ function renderList2(view) {
     ? listView('저장한 업소', 'saved', '업소 상세에서 ♡를 누르면 여기에 모입니다.')
     : listView('최근 본 업소', 'recent', '업소 상세를 열면 자동으로 기록됩니다.');
   const key = view === 'saved' ? 'saved' : 'recent';
+  if ($('#pvNear')) $('#pvNear').onclick = () => { S.sort = 'dist'; goMapWith({}); };   // 기준 위치(없으면 지역 중심)에서 가까운 순
   el.querySelectorAll('.pv-item').forEach(li => li.onclick = e => {
     if (e.target.closest('.pv-del')) return;
     const x = STORE.get(key).find(v => v.i === li.dataset.id); if (x) openSnap(x);

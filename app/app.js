@@ -155,7 +155,9 @@ function initTheme() {
   $('#theme').onclick = openViewSheet;                   // 보기 설정(화면 3 · 글씨 3)
 }
 function setTheme(t) {
+  const changed = document.documentElement.dataset.theme !== t;
   document.documentElement.dataset.theme = t;
+  if (changed && typeof restyleMap === 'function') restyleMap();
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#14161B' : '#1241BC');
 }
 
@@ -240,7 +242,7 @@ function renderSgg() {
     list.map(([c, n]) => `<option value="${c}" ${c === S.sgg ? 'selected' : ''}>${n} (${cnt[c].toLocaleString()})</option>`).join('');
 }
 function setRef(pt, label) {
-  S.my = pt; S.center = pt; S.refLabel = label;
+  S.my = pt; S.center = pt; S.refLabel = label; S.refShop = null;
   if (pt && !S.sortPicked) S.sort = 'dist';              // 위치를 정하는 이유는 대개 '가까운 곳' — 직접 고른 정렬은 존중
   $('#refNote').textContent = label ? `기준: ${label}` : '';
   $('#refNote').hidden = !label; $('#refClear').hidden = !label;
@@ -393,7 +395,7 @@ function card(it) {
         ${menu ? `<span class="cmenu">${menu[0]}</span>${menu[2] ? '<span class="cdes">지정 메뉴</span>' : ''}` : ''}</div>
       <div class="cname">${it.n}</div>
       <div class="cmeta">
-        ${it._d != null ? `<span>${fmtDist(it._d)}</span><i class="dot"></i>` : ''}
+        ${it._d != null && it.i !== S.refShop ? `<span>${fmtDist(it._d)}</span><i class="dot"></i>` : ''}
         <span class="pill cat">${catLabel(it)}</span>
         ${op === true ? '<span class="pill open">영업중</span>' : op === false ? '<span class="pill closed">영업종료</span>' : ''}
         ${it.f.includes('포장') ? '<span class="pill closed">포장</span>' : ''}
@@ -410,70 +412,96 @@ function renderList(append) {
   S.filtered.slice(start, start + S.PAGE).forEach(it => ul.appendChild(card(it)));
   $('#more').hidden = (start + S.PAGE) >= S.filtered.length;
   if (!S.filtered.length && !append)
-    ul.innerHTML = '<li style="padding:2.5rem 1rem;text-align:center;color:var(--fg-mute)">조건에 맞는 업소가 없습니다.<br>필터를 줄여보세요.</li>';
+  {
+    ul.innerHTML = '<li class="listempty">조건에 맞는 업소가 없습니다.<br><button class="btn primary" id="clearAll">조건 모두 지우기</button></li>';
+    $('#clearAll').onclick = clearConditions;                 // 빈 화면에 다음 단추(#34)
+  }
+}
+
+/* 검색어·업종·가격·빠른 조건·편의시설을 모두 지운다(지역·기준 위치는 그대로) */
+function clearConditions() {
+  $('#q').value = ''; $('#qclear').hidden = true; hintPill('');
+  S.upjong = ''; S.sub = ''; S.maxPrice = null; S.quick.clear(); S.fac.clear();
+  $('#priceChip').textContent = '가격 ▾'; $('#priceChip').classList.remove('on');
+  document.querySelectorAll('[data-quick]').forEach(b => b.classList.remove('on'));
+  renderChips(); filterCount(); apply(); fitMap();
 }
 
 /* ---------- 상세 ---------- */
-function openDetail(it) {
+const BACK_LABEL = { home: '홈으로', saved: '저장으로', recent: '최근으로' };   // 연 화면으로 돌아감(#26)
+const MENU_FOLD = 5;                                                             // 메뉴 6개 이상이면 5개만 먼저(#32)
+const SVG_SHARE = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
+const SVG_KAKAO = `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 3.5C6.8 3.5 2.6 6.8 2.6 10.9c0 2.6 1.7 4.9 4.3 6.2l-1 3.7c-.1.3.3.6.6.4l4.4-2.9c.4 0 .7.1 1.1.1 5.2 0 9.4-3.3 9.4-7.5S17.2 3.5 12 3.5z"/></svg>`;
+/* 새 단추 그림은 이모지 대신 SVG(공통지식 보기설정-접근성 '이모지를 쓰지 않는다' — 기기마다 모양이 다름) */
+const ico = (d, fill) => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICO = {
+  call: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
+  navi: '<path d="M3 11l19-9-9 19-2-8z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+};
+const menuRow = (it, m) => `<div class="menurow"><span class="mn">${m[0]}${m[2] ? '<span class="star">지정</span>' : ''}</span>
+  <span class="mp">${priceSuspect(it, m[1]) ? '<span class="muted" title="공식 자료의 가격이 너무 낮아 확인이 필요합니다">가격 확인 필요</span>' : m[1] ? won(m[1]) + '원' : '-'}</span></div>`;
+/* 길찾기: 누르면 지도 앱 고르기(#27) — 정렬 메뉴와 같은 시트 모양 */
+function openNaviMenu(it) {
+  closeSortMenu();
+  const L = links(it);
+  const box = document.createElement('div'); box.id = 'sortMenu'; box.className = 'sortmenu navimenu'; box.setAttribute('role', 'menu');
+  box.innerHTML = `<div class="sm-grab"></div><div class="sm-title">길찾기 — 지도 앱 고르기</div>` +
+    [['카카오맵', L.navi_kakao, 1], ['네이버맵', L.navi_naver, 1], ['구글맵', L.navi_google, 1], ['티맵', L.navi_tmap, 0]].map(([t, h, blank]) =>
+      `<a class="sm-opt" role="menuitem" href="${h}" ${blank ? 'target="_blank" rel="noopener"' : ''}><span><b>${t}</b></span><i>›</i></a>`).join('');
+  const scrim = document.createElement('div'); scrim.id = 'sortScrim'; scrim.className = 'sortscrim';
+  document.body.append(scrim, box);
+  if (!matchMedia('(max-width:760px)').matches) {               // PC: 단추 위에 작은 목록
+    const r = $('#naviBtn').getBoundingClientRect();
+    box.style.top = `${Math.max(8, r.top - box.offsetHeight - 6)}px`; box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 288))}px`;
+  }
+  box.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setTimeout(closeSortMenu, 0)));
+  scrim.onclick = closeSortMenu;
+}
+function openDetail(it, o = {}) {
   S.sel = it;
   const L = links(it), op = isOpenNow(it);
+  const showDist = it._d != null && it.i !== S.refShop;                         // 공유 링크로 연 업소 자신은 '0m'를 숨김(#35)
+  const fold = it.m.length > MENU_FOLD;
   const el = $('#detail'); el.hidden = false;
   el.innerHTML = `
-    <div class="dbar"><button class="dback" id="dback" aria-label="닫기">‹ 목록</button>
+    <div class="dbar"><button class="dback" id="dback" aria-label="닫고 ${BACK_LABEL[S.detailFrom] || '목록으로'}">‹ ${BACK_LABEL[S.detailFrom] || '목록'}</button>
       <span class="dbar-t">${it.n}</span></div>
     <div class="dhero">
       ${it.img ? `<img src="${it.img}" alt="${it.n}" style="background:center/cover url(${thumb(it)})"
         onerror="if(!this.dataset.f){this.dataset.f=1;this.src='${thumb(it)}'}else{this.outerHTML='<div class=noimg>${upIcon(it.u)}</div>'}">` : `<div class="noimg">${upIcon(it.u)}</div>`}
-      <button class="dclose" id="dclose">✕</button>
+      <button class="dclose" id="dclose" aria-label="닫기">✕</button>
     </div>
     <div class="dbody">
-      <div class="dtitlerow">
-        <div>
-          <h2 class="dtitle">${it.n}
-            <span class="gpbadge" title="착한가격업소 지정"><img class="only-light" src="assets/logo-pill.png" alt="착한가격업소"><img class="only-dark" src="assets/logo-pill-dark.png" alt="착한가격업소"></span>
-            ${L.official ? `<a class="offbadge" href="${L.official}" target="_blank" rel="noopener" title="공식 정보">공식정보 ↗</a>` : ''}
-          </h2>
-          <div class="dsub">
-            <span class="pill cat">${catLabel(it)}</span>
-            ${op === true ? '<span class="pill open">영업중</span>' : op === false ? '<span class="pill closed">영업종료</span>' : ''}
-            <span>${it.g} ${it.e || ''}</span>
-            ${it._d != null ? `<i class="dot"></i><span>${fmtDist(it._d)}</span>` : ''}
-          </div>
-        </div>
-        <button class="sharebtn savebtn ${isSaved(it.i) ? 'on' : ''}" id="saveBtn" title="저장" aria-label="저장">${isSaved(it.i) ? '♥' : '♡'}</button>
-        <button class="sharebtn kakaobtn" id="kakaoBtn" title="카카오톡으로 공유" aria-label="카카오톡으로 공유">
-          <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 3.5C6.8 3.5 2.6 6.8 2.6 10.9c0 2.6 1.7 4.9 4.3 6.2l-1 3.7c-.1.3.3.6.6.4l4.4-2.9c.4 0 .7.1 1.1.1 5.2 0 9.4-3.3 9.4-7.5S17.2 3.5 12 3.5z"/></svg>
-        </button>
-        <button class="sharebtn" id="shareBtn" title="공유하기" aria-label="공유하기">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
-               stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
-            <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
-        </button>
+      <h2 class="dtitle">${it.n}</h2>
+      <div class="dsub">
+        <span class="pill cat">${catLabel(it)}</span>
+        ${op === true ? '<span class="pill open">영업중</span>' : op === false ? '<span class="pill closed">영업종료</span>' : ''}
+        <span>${it.g} ${it.e || ''}</span>
+        ${showDist ? `<i class="dot"></i><span>${fmtDist(it._d)}</span>` : ''}
+      </div>
+      <div class="dbadges">
+        <span class="gpbadge" title="착한가격업소 지정"><img class="only-light" src="assets/logo-pill.png" alt="착한가격업소"><img class="only-dark" src="assets/logo-pill-dark.png" alt="착한가격업소"></span>
+        ${L.official ? `<a class="offbadge" href="${L.official}" target="_blank" rel="noopener" title="공식 누리집의 업소 정보">공식정보 ↗</a>` : ''}
       </div>
 
       <div class="menubox">
         <h4>착한가격 메뉴 ${it.m.length > 1 ? `(${it.m.length})` : ''}</h4>
-        ${it.m.map(m => `<div class="menurow"><span class="mn">${m[0]}${m[2] ? '<span class="star">지정</span>' : ''}</span>
-          <span class="mp">${priceSuspect(it, m[1]) ? '<span class="muted" title="공식 자료의 가격이 너무 낮아 확인이 필요합니다">가격 확인 필요</span>' : m[1] ? won(m[1]) + '원' : '-'}</span></div>`).join('') || '<div class="menurow muted">메뉴 정보 없음</div>'}
+        ${it.m.some(m => m[2]) ? '<p class="menunote"><span class="star">지정</span> 착한가격으로 지정된 메뉴</p>' : ''}
+        ${it.m.slice(0, fold ? MENU_FOLD : it.m.length).map(m => menuRow(it, m)).join('') || '<div class="menurow muted">메뉴 정보 없음</div>'}
+        ${fold ? `<div class="menurest" hidden>${it.m.slice(MENU_FOLD).map(m => menuRow(it, m)).join('')}</div>
+          <button class="menumore" id="menuMore" aria-expanded="false">나머지 ${it.m.length - MENU_FOLD}개 펼치기 ▾</button>` : ''}
       </div>
 
       <dl class="infogrid">
         <dt>주소</dt><dd>${it.a}${it.bd ? ` (${it.bd})` : ''}</dd>
-        ${it.t ? `<dt>전화</dt><dd class="telrow"><span>${it.t}</span><a class="minibtn" href="tel:${it.t}">전화걸기</a></dd>` : ''}
+        ${it.t ? `<dt>전화</dt><dd class="telrow"><span>${it.t}</span></dd>` : ''}
         <dt>영업시간</dt><dd>${it.h ? it.h.replace(/\s*\/\s*/g, '<br>') : '<span class="muted">미확인</span>'}</dd>
         ${it.w ? `<dt>휴무</dt><dd>${it.w.split(',').map(d => WD[+d]).join('·')}요일</dd>` : ''}
       </dl>
 
       ${it.f.length ? `<div class="facs">${it.f.map(f => `<span class="fac">${f}</span>`).join('')}</div>` : ''}
-
-      <div class="sec-title">길찾기</div>
-      <div class="btnrow btnrow4">
-        <a class="btn" href="${L.navi_kakao}" target="_blank" rel="noopener">카카오맵</a>
-        <a class="btn" href="${L.navi_naver}" target="_blank" rel="noopener">네이버맵</a>
-        <a class="btn" href="${L.navi_google}" target="_blank" rel="noopener">구글맵</a>
-        <a class="btn tmapbtn" href="${L.navi_tmap}">티맵</a>
-      </div>
 
       <div class="sec-title">후기 보기</div>
       <div class="btnrow">
@@ -493,17 +521,35 @@ function openDetail(it) {
         ${it.dept ? `문의: ${it.dept} ${it.dtel || ''}<br>` : ''}
         사진: 공식 누리집 원본(목록에는 작게 줄인 사본).  본 앱은 비공식 개인 프로젝트입니다.
       </p>
+    </div>
+    <div class="dactions ${it.t ? '' : 'notel'}">
+      ${it.t ? `<a class="da call" href="tel:${it.t}">${ico(ICO.call)}전화</a>` : ''}
+      <button class="da navi" id="naviBtn">${ico(ICO.navi)}길찾기</button>
+      <button class="da ${isSaved(it.i) ? 'on' : ''}" id="saveBtn" aria-pressed="${isSaved(it.i)}">${ico(ICO.heart, isSaved(it.i))}저장</button>
+      <button class="da kakao" id="kakaoBtn">${SVG_KAKAO}카톡</button>
+      <button class="da" id="shareBtn">${SVG_SHARE}공유</button>
     </div>`;
   // 닫기·목록·휴대폰 뒤로가기 모두 같은 경로로: 기록이 있으면 back → popstate에서 닫음
   const requestClose = () => (history.state && history.state.detail) ? history.back() : hideDetail();
   $('#dback').onclick = requestClose;
   $('#dclose').onclick = requestClose;
-  if (!(history.state && history.state.detail)) history.pushState({ detail: it.i }, '', location.href);
+  const st = history.state || {};
+  if (st.detail) history.replaceState({ ...st, detail: it.i }, '', location.href);      // 상세에서 다른 업소(PC) → 같은 칸을 바꿈
+  else if (!o.nav) history.pushState({ view: 'map', detail: it.i, from: S.detailFrom || 'map', d: (st.d || 0) + 1, root: st.root }, '', location.href);
   el.scrollTop = 0; el.classList.remove('scrolled');
   el.onscroll = () => el.classList.toggle('scrolled', el.scrollTop > 180);
   $('#shareBtn').onclick = e => shareItem(it, e.currentTarget);
   $('#kakaoBtn').onclick = () => kakaoShare(it);
-  $('#saveBtn').onclick = e => { const on = toggleSave(it); e.currentTarget.classList.toggle('on', on); e.currentTarget.textContent = on ? '♥' : '♡'; };
+  $('#naviBtn').onclick = () => openNaviMenu(it);
+  $('#saveBtn').onclick = e => {
+    const on = toggleSave(it), b = e.currentTarget;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.firstElementChild.setAttribute('fill', on ? 'currentColor' : 'none');
+  };
+  if ($('#menuMore')) $('#menuMore').onclick = e => {
+    const rest = el.querySelector('.menurest'), open = rest.hidden;
+    rest.hidden = !open; e.currentTarget.setAttribute('aria-expanded', open);
+    e.currentTarget.textContent = open ? '접기 ▴' : `나머지 ${it.m.length - MENU_FOLD}개 펼치기 ▾`;
+  };
   addRecent(it);
   syncUrl(it);
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.dataset.id === it.i));
@@ -517,7 +563,7 @@ function initMap() {
   kakao.maps.load(() => {
     S.map = new kakao.maps.Map($('#map'), { center: new kakao.maps.LatLng(37.5665, 126.978), level: 5 });
     S.map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
-    S.cluster = new kakao.maps.MarkerClusterer({ map: S.map, averageCenter: true, minLevel: 7, disableClickZoom: false });
+    S.cluster = makeCluster();
     kakao.maps.event.addListener(S.map, 'dragend', () => $('#research').hidden = false);
     kakao.maps.event.addListener(S.map, 'dragstart', () => { if (typeof onMapDragMobile === 'function') onMapDragMobile(); });
     kakao.maps.event.addListener(S.map, 'click', e => {
@@ -535,11 +581,31 @@ function initMap() {
     renderMarkers(); fitMap();
   });
 }
+/* 파랑 = 로고 색 #1241BC(밝은 화면, #31 12-22). 어두운 화면은 예전 색 그대로(마커 #2453C7 · 묶음 기본 모양) */
+const LOGO_BLUE = '#1241BC';
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function makeCluster() {                                      // 어두운 화면은 카카오 기본 묶음 모양(지금까지와 같게)
+  const o = { map: S.map, averageCenter: true, minLevel: 7, disableClickZoom: false };
+  if (!isDark()) o.styles = clusterStyles();
+  return new kakao.maps.MarkerClusterer(o);
+}
+function clusterStyles() {
+  const st = (w, fs) => ({ width: w + 'px', height: w + 'px', lineHeight: w + 'px', borderRadius: '50%', textAlign: 'center',
+    background: 'rgba(18,65,188,.82)', color: '#fff', fontWeight: '700', fontSize: fs + 'px', border: '2px solid #fff', boxShadow: '0 1px 4px rgba(0,0,0,.3)' });
+  return [st(36, 13), st(44, 14), st(52, 15), st(60, 16)];
+}
+function restyleMap() {                                        // 화면 밝기가 바뀌면 마커·묶음 색도 바꿈
+  if (!S.cluster) return;
+  Object.keys(MK_IMG).forEach(k => delete MK_IMG[k]);
+  Object.values(S.mkCache || {}).forEach(mk => mk.setImage(markerImage(false)));
+  S.cluster.clear(); S.cluster.setMap(null);
+  S.cluster = makeCluster(); S.mkSig = null; renderMarkers();
+}
 const MK_IMG = {};
 function markerImage(sel) {
   const k = sel ? 'sel' : 'def';
   if (MK_IMG[k]) return MK_IMG[k];
-  const fill = sel ? '#E03131' : '#2453C7';
+  const fill = sel ? '#E03131' : isDark() ? '#2453C7' : LOGO_BLUE;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sel ? 40 : 30}" height="${sel ? 48 : 36}" viewBox="0 0 30 36">
     <path d="M15 35C15 35 27 22.5 27 14A12 12 0 1 0 3 14c0 8.5 12 21 12 21z" fill="${fill}" stroke="#fff" stroke-width="2.5"/>
     <circle cx="15" cy="14" r="4.5" fill="#fff"/></svg>`;
@@ -749,7 +815,7 @@ PC는 GPS가 없어 부정확할 수 있습니다.
       { enableHighAccuracy: true, timeout: 8000 });
   };
   $('#refClear').onclick = () => {
-    S.my = null; S.refLabel = '';
+    S.my = null; S.refLabel = ''; S.refShop = null;
     $('#refNote').hidden = true; $('#refClear').hidden = true;
     if (S.pinMarker) { S.pinMarker.setMap(null); S.pinMarker = null; }
     if (S.map) { const c = S.map.getCenter(); S.center = { y: c.getLat(), x: c.getLng() }; }
@@ -844,12 +910,29 @@ async function applyParsed(p) {
 function hideDetail() {
   const el = $('#detail'); if (el.hidden) return;
   if (typeof installNudge === 'function') setTimeout(installNudge, 600);
-  el.hidden = true; S.sel = null; syncUrl(null);
+  const wasShared = S.sel && S.sel.i === S.refShop;
+  el.hidden = true; S.sel = null; S.detailFrom = null; syncUrl(null); closeSortMenu();
   if (S.selMarkerId && S.markerById[S.selMarkerId]) {
     S.markerById[S.selMarkerId].setImage(markerImage(false)); S.selMarkerId = null;
   }
+  if (wasShared) {                       // 공유 링크로 연 업소를 닫으면 그 업소 가까운 곳 목록(#35)
+    if (typeof setSheet === 'function' && isMobile()) setSheet('half');
+    setSmartNote(`'${S.refLabel.replace(/ 가까운 곳$/, '')}' 가까운 착한가격업소 ${S.filtered.length.toLocaleString('ko-KR')}곳 — 가까운 순`, 6000);
+  }
 }
-window.addEventListener('popstate', hideDetail);
+/* 뒤로·앞으로(#30): 기록에 적힌 화면으로. 상세 기록이면 그 업소를 다시 연다 */
+window.addEventListener('popstate', e => {
+  const st = e.state || {};
+  if (st.detail) {
+    const it = findItem(st.detail); if (!it) return;
+    S.detailFrom = st.from && st.from !== 'map' ? st.from : null;
+    if (document.body.dataset.view !== 'map') showView('map', { nav: true });
+    openDetail(it, { nav: true }); return;
+  }
+  hideDetail(); closeSortMenu();
+  const v = st.view || 'home';
+  if (v !== document.body.dataset.view) showView(v, { nav: true, scroll: st.scroll });
+});
 
 /* ---------- 시작 ---------- */
 (async function main() {
@@ -867,10 +950,13 @@ window.addEventListener('popstate', hideDetail);
   $('#brandHome').onclick = () => showView('home');
   const sharedId = qs.get('id');
   const hit = sharedId && findItem(sharedId);
+  const first = hit || (typeof isPC === 'function' && isPC()) ? 'map' : 'home';
+  history.replaceState({ view: first, d: 0, root: first }, '', location.href);   // 첫 화면 = 기록의 바닥(#30)
   if (hit) {                            // 공유 링크로 들어온 경우 해당 업소 바로 열기
-    showView('map'); setRef({ y: hit.y, x: hit.x }, '공유된 업소 위치'); openDetail(hit); sessionStorage.setItem('introSeen', '1');
+    showView('map', { nav: true }); setRef({ y: hit.y, x: hit.x }, `${hit.n} 가까운 곳`); S.refShop = hit.i;
+    apply(); openDetail(hit); sessionStorage.setItem('introSeen', '1');
   } else {
-    showView(typeof isPC === 'function' && isPC() ? 'map' : 'home');
+    showView(first, { nav: true });
     if (sharedId) {                     // 지정 해제 등으로 사라진 업소
       syncUrl(null);
       setTimeout(() => alert('공유된 업소를 찾을 수 없습니다. 착한가격업소 지정이 해제되었을 수 있습니다.'), 300);

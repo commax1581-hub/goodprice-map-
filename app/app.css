@@ -1,6 +1,6 @@
 /* ===== 착한가격 지도 — 디자인 토큰 ===== */
 :root{
-  --blue-900:#0F2E7A; --blue-700:#1B44A8; --blue-600:#2453C7; --blue-100:#E6EDFB;
+  --blue-900:#0F2E7A; --blue-700:#1B44A8; --blue-600:#1241BC; --blue-100:#E6EDFB;   /* 600 = 로고 색(#31, 12-22 — 예전 #2453C7) */
   --amber-600:#D98200; --amber-500:#F59F0A; --amber-100:#FFF3DB;
   --green-600:#127A43; --green-100:#DCF3E7;
   --red-600:#C0392B;
@@ -611,3 +611,51 @@ body{word-break:keep-all;overflow-wrap:anywhere}
 .topbar #theme,.home-brand .icobtn{flex:none}
 .home-brand div{min-width:0}
 .home-brand span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ===== 12-22 편의성·디자인(#26~#35) ===== */
+/* 상세 아래 고정 단추줄(#27): 전화·길찾기·저장·카톡·공유. 전화가 없으면 길찾기를 두 칸. 아이폰 아래 여백만큼 띄움 */
+.dactions{position:sticky;bottom:0;z-index:12;display:grid;grid-template-columns:repeat(5,1fr);gap:0.375rem;
+  padding:0.5rem 0.625rem calc(0.5rem + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(16,24,40,.08)}
+.dactions.notel .navi{grid-column:span 2}
+.da{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:3.25rem;padding:0.25rem 0.125rem;
+  border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--bg);color:var(--fg);font-size:0.75rem;font-weight:700;text-decoration:none;white-space:nowrap}
+.da svg{flex:none}
+.da.call,.da.navi{background:var(--brand);border-color:var(--brand);color:var(--brand-fg)}
+.da.on{color:var(--red-600);border-color:var(--red-600)}
+:root[data-theme="dark"] .da.on{color:#FF8A80;border-color:#FF8A80}
+.da.kakao{background:#FEE500;border-color:#FEE500;color:#191600}
+.navimenu .sm-opt{color:var(--fg);text-decoration:none}
+/* 이름 줄엔 이름만, 착한가격 표·공식정보는 영업 상태 아래(#32) */
+.dtitle{margin:0;overflow-wrap:anywhere}
+.dbadges{display:flex;align-items:center;gap:0.5rem;margin-top:0.5rem;flex-wrap:wrap}
+.dbadges .gpbadge{margin-left:0}
+.dbadges .offbadge{margin-left:0}
+/* 메뉴: '지정' 뜻 한 줄(#33), 6개 이상이면 5개만 먼저(#32) */
+.menunote{margin:0;padding:0.375rem 0.75rem;font-size:0.75rem;color:var(--fg-mute);border-bottom:1px solid var(--line)}
+.menunote .star{margin:0 0.25rem 0 0}
+.menumore{display:block;width:100%;min-height:44px;padding:0.5rem;border:0;border-top:1px solid var(--line);background:var(--bg-sub);color:var(--brand);font-weight:700;font-size:0.8125rem}
+/* 빈 화면에 다음 단추(#34) */
+.listempty{padding:2.5rem 1rem;text-align:center;color:var(--fg-mute);line-height:1.6}
+.listempty .btn,.pv-empty .btn{display:inline-flex;width:auto;margin-top:0.875rem;padding:0 1.25rem}
+/* 홈: 내리면 검색창 한 줄만 위에 붙음(#28) */
+.home-top{position:static}
+.home-searchbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:0.375rem 1.125rem 0.375rem}
+.home-searchbar .home-search{margin:0}
+/* 다시 갈 곳(#29) */
+.revisit{padding:0.25rem 1.125rem 0.5rem}
+.revisit h3{margin:0.25rem 0 0.375rem;font-size:0.9375rem}
+.revisit ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden}
+.revisit li{display:flex;align-items:center;gap:0.5rem;padding:0.375rem 0.5rem 0.375rem 0.75rem;border-bottom:1px solid var(--line)}
+.revisit li:last-child{border-bottom:0}
+.rv-main{flex:1;min-width:0;display:flex;align-items:center;gap:0.625rem;min-height:44px;padding:0;border:0;background:none;text-align:left;color:var(--fg)}
+.rv-ic{color:var(--brand);width:1.25rem;flex:none;display:grid;place-items:center}
+.rv-ic svg{width:18px;height:18px}
+.rv-call svg{width:16px;height:16px}
+.rv-tx{min-width:0}
+.rv-tx b{display:block;font-size:0.875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-tx small{display:block;font-size:0.75rem;color:var(--fg-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-call{flex:none;display:inline-flex;align-items:center;gap:0.25rem;min-height:44px;padding:0 0.75rem;border-radius:999px;
+  background:var(--brand-soft);color:var(--brand);font-weight:700;font-size:0.8125rem;text-decoration:none}
+/* '가' 단추에 글자(#33) */
+.vsbtn{width:auto !important;padding:0 0.5rem;display:inline-flex;align-items:center;justify-content:center;gap:0.1875rem}
+.vsbtn small{font-size:0.6875rem;font-weight:700;color:var(--fg-sub)}
