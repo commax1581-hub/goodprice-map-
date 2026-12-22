@@ -230,10 +230,28 @@ function describe(p, count) {
   return `${bits.join(' · ') || '전체'} 조건으로 <b>${count.toLocaleString()}곳</b>을 찾았어요.${relaxed}`;
 }
 
-/* 화면 */
-function introHTML() {
-  return `
-  <div class="intro" id="intro">
+/* 화면
+   휴대폰 첫 화면(12-22): 검색창 대신 '지금 어디세요?' + [내 위치로]·[다른 곳] 두 단추(화장실 앱과 같은 방식).
+   '다른 곳' = 시도·시군구 고르기 + 문장 검색(예시 포함). 홈 검색창도 이 화면을 연다.
+   PC는 위치가 부정확해 예전 그대로(문장 검색 화면). */
+function introChatHTML() {
+  return `<div class="intro-chat" id="introChat">
+      <div class="bubbles" id="bubbles">
+        ${INTRO.greet.map((g, i) => `<div class="bubble bot" style="animation-delay:${.15 * i + .5}s">${g}</div>`).join('')}
+      </div>
+      <div class="samples">${INTRO.samples.map(s => `<button class="chip">${s}</button>`).join('')}</div>
+      <form class="askbar" id="askForm">
+        <input id="ask" placeholder="예: 강남에서 5천원 이하 점심" autocomplete="off" aria-label="문장으로 검색">
+        <button class="askgo" type="submit" aria-label="검색">→</button>
+      </form>
+    </div>`;
+}
+const PICK_ICO = {
+  me: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>',
+  other: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+};
+function introHTML(ctx, o = {}) {
+  const emblem = `
     <img class="intro-wm only-light" src="assets/logo-circle.png" alt="">
     <img class="intro-wm only-dark" src="assets/logo-circle-dark.png" alt="">
     <div class="intro-emblem">
@@ -241,17 +259,29 @@ function introHTML() {
       <img class="intro-logo only-dark" src="assets/logo-circle-dark.png" alt="착한가격">
       <div class="intro-name">착한가격 지도</div>
       <p class="emblem-note">행정안전부 착한가격업소 공공데이터 기반<small>개인이 공공데이터로 만든 비공식 서비스</small></p>
-    </div>
-    <div class="intro-chat" id="introChat">
-      <div class="bubbles" id="bubbles">
-        ${INTRO.greet.map((g, i) => `<div class="bubble bot" style="animation-delay:${.15 * i + .5}s">${g}</div>`).join('')}
-      </div>
-      <div class="samples">${INTRO.samples.map(s => `<button class="chip">${s}</button>`).join('')}</div>
-      <form class="askbar" id="askForm">
-        <input id="ask" placeholder="예: 강남에서 5천원 이하 점심" autocomplete="off">
-        <button class="askgo" type="submit" aria-label="검색">→</button>
-      </form>
+    </div>`;
+  if (ctx.pc) return `<div class="intro" id="intro">${emblem}${introChatHTML().replace('</form>', '</form><button class="skip" id="skip">둘러보기 →</button>')}</div>`;
+  const mode = o.mode === 'other' ? 'other' : 'pick';
+  return `
+  <div class="intro" id="intro" data-mode="${mode}" role="dialog" aria-label="착한가격 지도 시작">
+    ${emblem}
+    <div class="intro-pick" id="introPick">
+      <h2 class="pick-q">지금 어디세요?</h2>
+      <button class="pick-btn main" id="pickMe">${PICK_ICO.me}<span><b>내 위치로</b><small>가까운 착한가격업소 보기</small></span></button>
+      <button class="pick-btn" id="pickOther">${PICK_ICO.other}<span><b>다른 곳</b><small>지역 고르기 · 문장으로 찾기</small></span></button>
+      <div class="pick-msg" id="pickMsg" role="status" aria-live="polite" hidden></div>
       <button class="skip" id="skip">둘러보기 →</button>
+    </div>
+    <div class="intro-other" id="introOther">
+      <button class="other-back" id="otherBack">‹ ${o.mode === 'other' ? '닫기' : '처음으로'}</button>
+      <h2 class="pick-q">어디를 볼까요?</h2>
+      <div class="other-area">
+        <select id="oSido" aria-label="시도"></select>
+        <select id="oSgg" aria-label="시군구"></select>
+        <button class="other-go" id="oGo">이 지역 보기</button>
+      </div>
+      <div class="other-or"><span>또는 문장으로</span></div>
+      ${introChatHTML()}
     </div>
   </div>`;
 }
@@ -305,13 +335,75 @@ async function aiParse(text, dict) {
   });
 }
 
-async function runIntro(ctx) {
-  document.body.insertAdjacentHTML('afterbegin', introHTML());
-  const dict = buildRegionDict(ctx.meta);
-  const close = () => { const el = $('#intro'); el.classList.add('out'); setTimeout(() => el.remove(), 320); };
-  $('#skip').onclick = close;
-  document.querySelectorAll('.samples .chip').forEach(b => b.onclick = () => { $('#ask').value = b.textContent; $('#askForm').requestSubmit(); });
+async function runIntro(ctx, o = {}) {
+  if ($('#intro')) return;
+  document.body.insertAdjacentHTML('afterbegin', introHTML(ctx, o));
+  const intro = $('#intro'), dict = buildRegionDict(ctx.meta);
+  let closing = false, fill = () => {};
+  const removeEl = () => { intro.classList.add('out'); setTimeout(() => intro.remove(), 320); window.removeEventListener('popstate', onPop); };
+  // '다른 곳'은 기록을 하나 남긴다 → 휴대폰 뒤로가기 = 첫 화면으로(홈 검색창에서 열었으면 닫기). 고르고 닫을 땐 그 기록을 먼저 걷는다
+  const popOwn = () => new Promise(res => {
+    if (!(history.state && history.state.intro)) return res();
+    closing = true; window.addEventListener('popstate', () => res(), { once: true }); history.back();
+  });
+  const close = async () => { await popOwn(); removeEl(); };
+  function onPop() {
+    if (closing || !$('#intro')) return;
+    if (history.state && history.state.intro) return;
+    if (o.mode === 'other') removeEl(); else setMode('pick');
+  }
+  window.addEventListener('popstate', onPop);
+  const setMode = m => {
+    intro.dataset.mode = m; intro.scrollTop = 0;
+    if (m === 'other') {
+      fill();
+      if (!(history.state && history.state.intro)) history.pushState({ ...(history.state || {}), intro: 'other' }, '', location.href);
+    }
+  };
+  $('#skip') && ($('#skip').onclick = close);
 
+  if (!ctx.pc) {
+    const msg = $('#pickMsg'), btns = [$('#pickMe'), $('#pickOther')];
+    const say = (html, busy) => { msg.hidden = !html; msg.innerHTML = html || ''; msg.classList.toggle('busy', !!busy); };
+    $('#pickMe').onclick = async () => {
+      btns.forEach(b => b.disabled = true);
+      say('<span class="spin" aria-hidden="true"></span>위치 확인 중…', true);
+      const r = await ctx.locate();
+      btns.forEach(b => b.disabled = false);
+      if (!r.ok) {
+        say(`<p>${ctx.msg[r.why]}</p><div class="pick-retry"><button id="pmRetry">다시 시도</button><button id="pmOther">다른 곳</button></div>`);
+        $('#pmRetry').onclick = () => $('#pickMe').click();
+        $('#pmOther').onclick = () => { say(''); setMode('other'); };
+        return;
+      }
+      say('<span class="spin" aria-hidden="true"></span>가까운 곳을 찾는 중…', true);
+      if (!(await ctx.useLocation(r))) { say(''); return; }   // 정확도 낮아 취소
+      await close(); ctx.go('home');
+    };
+    $('#pickOther').onclick = () => setMode('other');
+    $('#otherBack').onclick = () => history.state && history.state.intro ? history.back() : (o.mode === 'other' ? removeEl() : setMode('pick'));
+    function fillArea() {
+      const cur = ctx.area(), sido = $('#oSido'), sgg = $('#oSgg');
+      if (!sido.options.length) sido.innerHTML = ctx.meta.sido.map(x => `<option value="${x.code}">${x.name}</option>`).join('');
+      sido.value = cur.sido;
+      const fillSgg = keep => {
+        const s = ctx.meta.sido.find(x => x.code === sido.value) || { sgg: [] };
+        sgg.innerHTML = `<option value="">${s.name || ''} 전체</option>` +
+          [...s.sgg].sort((a, b) => a[1].localeCompare(b[1], 'ko')).map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+        sgg.value = keep && s.sgg.some(([c]) => c === keep) ? keep : '';
+      };
+      fillSgg(cur.sgg);
+      sido.onchange = () => fillSgg('');
+    }
+    fill = fillArea;
+    if (o.mode === 'other') setMode('other');
+    $('#oGo').onclick = async () => {
+      const sd = $('#oSido').value, sg = $('#oSgg').value;
+      await close(); await ctx.setArea(sd, sg); ctx.go('home');
+    };
+  }
+
+  document.querySelectorAll('#intro .samples .chip').forEach(b => b.onclick = () => { $('#ask').value = b.textContent; $('#askForm').requestSubmit(); });
   $('#askForm').onsubmit = async e => {
     e.preventDefault();
     const text = $('#ask').value.trim(); if (!text) return;
@@ -338,6 +430,6 @@ async function runIntro(ctx) {
     const count = await ctx.applyParsed(p);
     $('#bubbles').insertAdjacentHTML('beforeend', `<div class="bubble bot">${describe(p, count)}${note}</div>`);
     $('#bubbles').scrollTop = 1e6;
-    setTimeout(close, 900);
+    setTimeout(async () => { await close(); ctx.go('map'); }, 900);
   };
 }

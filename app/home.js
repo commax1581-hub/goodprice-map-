@@ -23,9 +23,10 @@ function topNotice() {
   const n = LIVE_NOTICES[0]; return { t: n.title, d: n.date, icon: noticeIcon(n.title) };
 }
 
+const HOME_RADII = [1, 2, 5];   // km
 /* 홈 기준점: 사용자가 정한 위치 → 선택 시군구 중심 → 시도 전체 중심 */
 function homeRef() {
-  if (S.my) return { ...S.my, label: S.refLabel || '지정한 위치' };
+  if (S.my) return { ...S.my, label: (S.refLabel || '지정한 위치').replace(/\(.*\)/, '') };
   const pool = S.sgg ? S.items.filter(inSgg) : S.items;
   if (!pool.length) return null;
   const y = pool.reduce((a, i) => a + i.y, 0) / pool.length;
@@ -66,7 +67,7 @@ function sectionDefs(base, ref, ujLabel) {
     if (k.length >= 2 && k.length <= 6) menuCnt[k] = (menuCnt[k] || 0) + 1;
   }));
   const top = Object.entries(menuCnt).sort((a, b) => b[1] - a[1])[0];
-  const area = ref ? ref.label : '';
+  const area = ref ? ref.label + (ref.radius ? ` ${ref.radius}km 안` : '') : '';
   const defs = [];
   const cheap = isFood ? 5000 : 10000;
   defs.push({ key: 'cheap', title: `${pre}${won(cheap)}원 이하${isFood ? ' 한 끼' : ''}`, sub: `${area} 가까운 순`,
@@ -75,7 +76,7 @@ function sectionDefs(base, ref, ujLabel) {
   defs.push({ key: 'open', title: `지금 영업 중인 ${pre || '곳'}`.trim(), sub: '영업시간 등록 업소 기준 · 가까운 순',
     list: byDist(base.filter(i => isOpenNow(i) === true)), badge: () => ({ t: '영업중', cls: 'open' }),
     apply: { quick: ['open'] } });
-  if (top && top[1] >= 3) defs.push({ key: 'menu', title: `${area ? area.split(' ').pop() + '에서 ' : ''}많은 메뉴: ${top[0]}`,
+  if (top && top[1] >= 3) defs.push({ key: 'menu', title: `${ref && ref.radius ? '이 근처에 ' : area ? area.split(' ').pop() + '에서 ' : ''}많은 메뉴: ${top[0]}`,
     sub: `착한가격 ${top[1]}곳`, list: byDist(menuBase.filter(i => i.m.some(m => (m[0] || '').includes(top[0])))),
     apply: { keyword: top[0] } });
   defs.push({ key: 'pack', title: `포장 되는 ${pre || '곳'}`.trim(), sub: '가져가서 먹기 좋은 곳',
@@ -90,9 +91,16 @@ function sectionDefs(base, ref, ujLabel) {
 function renderHome() {
   const el = $('#home'); if (!el) return;
   const ref = homeRef();
-  let base = S.items.filter(inSgg);
+  // 기준 위치(내 위치·지정한 곳)가 있으면 구 경계 대신 거리로 고른다 — 같은 구만 보면 옆 구의 가까운 곳이 빠진다(12-22, 반월당역 2km 안 68곳 중 44곳만).
+  // 1km 안이 한 줄(10곳)보다 적으면 2km, 5km로 넓히고 범위를 화면에 밝힌다. '→'·'지도에서 전체 보기'도 같은 범위(S.radius)
+  let base = S.my ? S.items : S.items.filter(inSgg);
   if (HOME.upjong) base = base.filter(i => matchCat(i, HOME.upjong, HOME.sub));
   base.forEach(i => { i._hd = ref ? dist(ref.y, ref.x, i.y, i.x) : null; });
+  HOME._radius = null;
+  if (S.my) {
+    const r = HOME_RADII.find(k => base.filter(i => i._hd <= k * 1000).length >= 10) || HOME_RADII[HOME_RADII.length - 1];
+    base = base.filter(i => i._hd <= r * 1000); HOME._radius = r; ref.radius = r;
+  }
   // 사진 있는 곳을 우선 노출(둘러보기 화면이므로)
   base = [...base].sort((a, b) => (b.img ? 1 : 0) - (a.img ? 1 : 0));
 
@@ -108,7 +116,7 @@ function renderHome() {
         <button class="icobtn vsbtn" id="homeTheme" aria-label="보기 설정(화면 밝기·글씨 크기)" title="보기 설정"><span aria-hidden="true">가</span><small aria-hidden="true">글씨</small></button>
       </div>
       ${typeof installChip === 'function' && !STORE.get('recent').length ? installChip() : ''}   <!-- 업소를 한 번 본 뒤엔 더보기에만(#28) -->
-      <button class="home-loc" id="homeLoc">📍 <b>${ref ? ref.label : '지역을 선택하세요'}</b> ${ref && ref.center ? '중심' : ''} 기준 <span>변경 ›</span></button>
+      <button class="home-loc" id="homeLoc">📍 <b>${ref ? ref.label : '지역을 선택하세요'}</b> ${ref && ref.center ? '중심' : ''} 기준${ref && ref.radius ? ` · <b>${ref.radius}km 안</b>` : ''} <span>변경 ›</span></button>
     </div>
     <div class="home-searchbar">   <!-- 내리면 검색창 한 줄만 위에 붙는다(#28) -->
       <button class="home-search" id="homeSearch">
@@ -164,10 +172,7 @@ function bindHome() {
     goMapWith(d.apply || {});
   });
   $('#homeMap').onclick = () => goMapWith({});
-  $('#homeSearch').onclick = () => {
-    sessionStorage.removeItem('introSeen');
-    runIntro({ meta: S.meta, items: () => S.items, applyParsed: async p => { const n = await applyParsed(p); showView('map'); return n; } });
-  };
+  $('#homeSearch').onclick = () => runIntro(introCtx(), { mode: 'other' });   // 홈 검색창 = '다른 곳' 화면(과제 42)
   $('#homeLoc').onclick = () => goMapWith({}, true);
   if ($('#installChip')) $('#installChip').onclick = installApp;
   el.querySelectorAll('[data-rv]').forEach(b => b.onclick = () => {
@@ -189,6 +194,7 @@ function goMapWith(a, pickLocation) {
   document.querySelectorAll('[data-quick]').forEach(b => b.classList.toggle('on', S.quick.has(b.dataset.quick)));
   renderChips(); renderSub(); filterCount();
   if (!S.my) { const r = homeRef(); if (r) S.center = { y: r.y, x: r.x }; }
+  S.radius = S.my && HOME._radius ? HOME._radius : null;    // 홈에서 본 범위 그대로 지도로
   showView('map'); apply(); fitMap();
   if (pickLocation) $('#pinBtn').click();
 }

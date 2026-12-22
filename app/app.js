@@ -1,7 +1,7 @@
 /* ===== 착한가격 지도 — 프로토타입 ===== */
 const S = {
   meta: null, items: [], filtered: [], sido: '11', sgg: '', upjong: '', sub: '',
-  pinMode: false, refLabel: '', pinMarker: null,
+  pinMode: false, refLabel: '', pinMarker: null, radius: null,   // radius(km): 내 위치 기준 홈에서 넘어온 '반경 안' 범위 — 구 경계 대신 거리로(12-22)
   quick: new Set(), fac: new Set(), maxPrice: null, sort: 'dist',
   center: null, my: null, page: 0, PAGE: 40, sel: null, map: null, markers: [], cluster: null, markerById: {}, selMarkerId: null,
 };
@@ -242,7 +242,7 @@ function renderSgg() {
     list.map(([c, n]) => `<option value="${c}" ${c === S.sgg ? 'selected' : ''}>${n} (${cnt[c].toLocaleString()})</option>`).join('');
 }
 function setRef(pt, label) {
-  S.my = pt; S.center = pt; S.refLabel = label; S.refShop = null;
+  S.my = pt; S.center = pt; S.refLabel = label; S.refShop = null; S.radius = null;
   if (pt && !S.sortPicked) S.sort = 'dist';              // 위치를 정하는 이유는 대개 '가까운 곳' — 직접 고른 정렬은 존중
   $('#refNote').textContent = label ? `기준: ${label}` : '';
   $('#refNote').hidden = !label; $('#refClear').hidden = !label;
@@ -353,8 +353,9 @@ function closeSortMenu() { $('#sortMenu')?.remove(); $('#sortScrim')?.remove(); 
 function apply() {
   const kw = $('#q').value.trim().toLowerCase();
   const ref = S.my || S.center;
+  const rad = S.radius && S.my ? S.radius * 1000 : 0;
   let r = S.items.filter(it => {
-    if (!inSgg(it)) return false;
+    if (rad ? dist(S.my.y, S.my.x, it.y, it.x) > rad : !inSgg(it)) return false;   // 반경 모드면 구 경계를 보지 않는다
     if (!matchCat(it, S.upjong, S.sub)) return false;
     if (kw) {
       const hay = synNorm((it.n + ' ' + it.m.map(m => m[0]).join(' ')).toLowerCase());
@@ -374,6 +375,8 @@ function apply() {
   let on = $('#openNote');                                  // 영업중 필터: 영업시간 등록 업소만 대상
   if (!on) { on = document.createElement('span'); on.id = 'openNote'; on.className = 'opennote'; $('#count').parentNode.insertBefore(on, $('#count').nextSibling.nextSibling); }
   on.textContent = S.quick.has('open') ? '(영업시간 등록 업소 중)' : '';
+  const sn = (S.meta.sido.find(x => x.code === S.sido) || {}).name || '';
+  $('#areaLabel').textContent = rad ? `${(S.refLabel || '기준 위치').replace(/\(.*\)/, '')} ${S.radius}km 안` : sn;
   // 정렬 표시: 기준 위치가 없으면 거리를 계산할 수 없으므로 '기본순'
   $('#sortBtn').textContent = SORTS[effSort(ref)] + ' ▾';
   renderList(); renderMarkers(); saveArea();
@@ -765,12 +768,12 @@ function bind() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSortMenu(); });
   $('#more').onclick = () => { S.page++; renderList(true); };
   $('#selSido').onchange = async e => {
-    S.sgg = ''; S.center = null; S.my = null; S.refLabel = '';
+    S.sgg = ''; S.center = null; S.my = null; S.refLabel = ''; S.radius = null;
     $('#refNote').hidden = true; $('#refClear').hidden = true;            // 이전 지역의 기준 위치 표시 제거
     if (S.pinMarker) { S.pinMarker.setMap(null); S.pinMarker = null; }
     if (S.pinMode) $('#pinBtn').click();                                 // 위치 지정 모드 해제
     await loadSido(e.target.value); renderSgg(); if (document.body.dataset.view === 'home') renderHome(); };
-  $('#selSgg').onchange = e => { S.sgg = e.target.value; apply(); fitMap(); if (document.body.dataset.view === 'home') renderHome(); };
+  $('#selSgg').onchange = e => { S.sgg = e.target.value; S.radius = null; apply(); fitMap(); if (document.body.dataset.view === 'home') renderHome(); };
   $('#pinBtn').onclick = () => {
     S.pinMode = !S.pinMode;
     $('#pinBtn').classList.toggle('on', S.pinMode);
@@ -799,23 +802,14 @@ function bind() {
       if (!pop.contains(ev2.target)) { pop.remove(); document.removeEventListener('click', h); }
     }), 0);
   };
-  $('#gpsBtn').onclick = () => {
-    if (!navigator.geolocation) return alert('이 브라우저는 위치를 지원하지 않습니다.');
-    navigator.geolocation.getCurrentPosition(
-      async p => {
-        const acc = Math.round(p.coords.accuracy || 0);
-        if (acc > 3000 && !confirm(`현재 위치 정확도가 약 ${(acc/1000).toFixed(1)}km로 낮습니다.
-PC는 GPS가 없어 부정확할 수 있습니다.
-그래도 이 위치를 기준으로 할까요? (취소 후 '지도에서 위치 지정'을 권장합니다)`)) return;
-        if (typeof moveToRegionOf === 'function') await moveToRegionOf(p.coords.latitude, p.coords.longitude);   // 내 위치의 시도로 전환
-        setRef({ y: p.coords.latitude, x: p.coords.longitude }, `내 위치(오차 ±${acc < 1000 ? acc + 'm' : (acc/1000).toFixed(1) + 'km'})`);
-        if (S.map) { S.map.setCenter(new kakao.maps.LatLng(p.coords.latitude, p.coords.longitude)); S.map.setLevel(4); }
-      },
-      () => alert('위치를 가져오지 못했습니다. PC에서는 지도를 움직여 "이 지역에서 다시 검색"을 눌러주세요.'),
-      { enableHighAccuracy: true, timeout: 8000 });
+  $('#gpsBtn').onclick = async () => {
+    const r = await locate();
+    if (!r.ok) return alert(LOCATE_MSG[r.why] + (r.why === 'denied' ? '' : '\nPC에서는 지도를 움직여 "이 지역에서 다시 검색"을 눌러주세요.'));
+    if (!(await useLocation(r))) return;
+    if (S.map) { S.map.setCenter(new kakao.maps.LatLng(r.y, r.x)); S.map.setLevel(4); }
   };
   $('#refClear').onclick = () => {
-    S.my = null; S.refLabel = ''; S.refShop = null;
+    S.my = null; S.refLabel = ''; S.refShop = null; S.radius = null;
     $('#refNote').hidden = true; $('#refClear').hidden = true;
     if (S.pinMarker) { S.pinMarker.setMap(null); S.pinMarker = null; }
     if (S.map) { const c = S.map.getCenter(); S.center = { y: c.getLat(), x: c.getLng() }; }
@@ -836,6 +830,33 @@ PC는 GPS가 없어 부정확할 수 있습니다.
   };
   // 모바일 목록 시트·앱 안 브라우저 안내 (mobile.js)
   if (typeof initMobile === 'function') initMobile();
+}
+
+/* ---------- 내 위치 받기 (한 곳에서만, 12-22) ----------
+   예전엔 '내 위치(GPS)' 단추와 문장 검색 '내 주변'이 따로 받았다(시간 8초·6초, 정확도 확인은 단추만).
+   locate() = 좌표만 받기, useLocation() = 정확도 확인 → 지역 찾기 → 기준 위치로. 지역 찾기는 바꿔 끼울 수 있게 따로 둔다 */
+const LOCATE_MSG = {
+  unsupported: '이 브라우저는 위치를 지원하지 않습니다.',
+  denied: '위치 사용이 꺼져 있어요. 주소창 왼쪽 자물쇠(ⓘ) → 위치 → 허용으로 바꾸면 쓸 수 있어요.',
+  timeout: '위치를 받는 데 시간이 너무 걸렸어요. 실내라면 창가에서 다시 시도해 보세요.',
+  unavailable: '지금은 위치를 알 수 없어요.',
+};
+function locate(timeout = 8000) {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res({ ok: false, why: 'unsupported' });
+    navigator.geolocation.getCurrentPosition(
+      p => res({ ok: true, y: p.coords.latitude, x: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }),
+      e => res({ ok: false, why: e && e.code === 1 ? 'denied' : e && e.code === 3 ? 'timeout' : 'unavailable' }),
+      { enableHighAccuracy: true, timeout, maximumAge: 60000 });
+  });
+}
+async function useLocation(r) {
+  if (r.acc > 3000 && !confirm(`현재 위치 정확도가 약 ${(r.acc / 1000).toFixed(1)}km로 낮습니다.
+PC는 GPS가 없어 부정확할 수 있습니다.
+그래도 이 위치를 기준으로 할까요? (취소 후 '지도에서 위치 지정'을 권장합니다)`)) return false;
+  if (typeof moveToRegionOf === 'function') await moveToRegionOf(r.y, r.x);   // 내 위치의 시도로 전환(지역 찾기 — mobile.js)
+  setRef({ y: r.y, x: r.x }, `내 위치(오차 ±${r.acc < 1000 ? r.acc + 'm' : (r.acc / 1000).toFixed(1) + 'km'})`);
+  return true;
 }
 
 /* ---------- 인트로 연동 ---------- */
@@ -868,14 +889,10 @@ async function applyParsed(p) {
     if (hit) setRef({ y: hit.y, x: hit.x }, p.dong);
   }
   // 내 주변
-  if (p.near && navigator.geolocation) {
-    await new Promise(res => navigator.geolocation.getCurrentPosition(
-      async pos => {
-        if (typeof moveToRegionOf === 'function') await moveToRegionOf(pos.coords.latitude, pos.coords.longitude);
-        setRef({ y: pos.coords.latitude, x: pos.coords.longitude }, '내 위치'); res();
-      },
-      () => { p.nearFailed = true; res(); }, { timeout: 6000 }));
-  } else if (p.near) p.nearFailed = true;
+  if (p.near) {
+    const r = await locate();
+    if (!r.ok || !(await useLocation(r))) p.nearFailed = true;
+  }
   // 위치를 못 받았으면(허용 안 함·시간 초과) '현재 위치 주변'이라 하지 않고 보던 지역에서 찾았다고 알린다(12-22 점검)
   if (p.nearFailed && !p.region) p.keptArea = sggName(S.sgg) || (S.meta.sido.find(x => x.code === S.sido) || {}).name || '';
   apply();
@@ -934,6 +951,24 @@ window.addEventListener('popstate', e => {
   if (v !== document.body.dataset.view) showView(v, { nav: true, scroll: st.scroll });
 });
 
+/* 첫 화면·'다른 곳'이 앱에 부탁하는 일 */
+function introCtx() {
+  return {
+    meta: S.meta, items: () => S.items, pc: typeof isPC === 'function' && isPC(),
+    applyParsed, locate, useLocation, msg: LOCATE_MSG,
+    area: () => ({ sido: S.sido, sgg: S.sgg }),
+    setArea: async (sido, sgg) => {                // '다른 곳'에서 고른 시도·시군구로(기준 위치는 지움)
+      S.my = null; S.refLabel = ''; S.refShop = null; S.radius = null;
+      $('#refNote').hidden = true; $('#refClear').hidden = true;
+      if (S.pinMarker) { S.pinMarker.setMap(null); S.pinMarker = null; }
+      if (sido !== S.sido) { S.center = null; await loadSido(sido); renderArea(); }
+      S.sgg = sgg; S.center = null; $('#selSido').value = S.sido; renderSgg(); $('#selSgg').value = S.sgg;
+      apply();
+    },
+    go: v => showView(v),
+  };
+}
+
 /* ---------- 시작 ---------- */
 (async function main() {
   initTheme(); bind();
@@ -964,7 +999,6 @@ window.addEventListener('popstate', e => {
   }
   if (typeof runIntro === 'function' && !sessionStorage.getItem('introSeen')) {
     sessionStorage.setItem('introSeen', '1');
-    runIntro({ meta: S.meta, items: () => S.items,
-      applyParsed: async p => { const n = await applyParsed(p); showView('map'); return n; } });
+    runIntro(introCtx());
   }
 })();
