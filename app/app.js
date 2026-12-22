@@ -595,7 +595,7 @@ function initMap() {
 const LOGO_BLUE = '#1241BC';
 const isDark = () => document.documentElement.dataset.theme === 'dark';
 function makeCluster() {                                      // 어두운 화면은 카카오 기본 묶음 모양(지금까지와 같게)
-  const o = { map: S.map, averageCenter: true, minLevel: 7, disableClickZoom: false };
+  const o = { map: S.map, averageCenter: true, minLevel: 8, disableClickZoom: false };
   if (!isDark()) o.styles = clusterStyles();
   return new kakao.maps.MarkerClusterer(o);
 }
