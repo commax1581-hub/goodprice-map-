@@ -105,7 +105,7 @@ function loadKakaoSdk() {
   });
 }
 async function kakaoShare(it) {
-  const url = shareUrl(it), m = it.m[0];
+  const url = shareUrl(it), m = repMenu(it);         // 카드·상세와 같은 대표 메뉴·가격(첫 메뉴가 아니라 — 12-22 점검)
   try {
     await loadKakaoSdk();
     Kakao.Share.sendDefault({

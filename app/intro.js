@@ -90,9 +90,9 @@ const CATEGORY_WORDS = new Set([
 /* 동의어·오타 정규화: 입력을 표준 표기로 바꾼 뒤 해석한다 */
 const NORMALIZE = [
   [/자장면/g, '짜장면'], [/돈가스|돈카츠|돈까스/g, '돈까스'], [/칼국쑤|칼국시/g, '칼국수'],
-  [/헤어샵|헤어샾|미용원/g, '미용실'], [/이발관|바버샵/g, '이발소'], [/빨래방|세탁소/g, '세탁'],
+  [/헤어샵|헤어샾|미용원/g, '미용실'], [/펌(?![프킨])/g, '파마'], [/이발관|바버샵/g, '이발소'], [/빨래방|세탁소/g, '세탁'],
   [/커피숍|커피샵|카페테리아/g, '카페'], [/떡복이|떡뽁이/g, '떡볶이'], [/찌게/g, '찌개'],
-  [/순두부찌개|순대국밥/g, '국밥'], [/고깃집|고기집|삼겹살집/g, '삼겹'], [/막국수|잔치국수/g, '국수'],
+  [/순대국밥/g, '국밥'], [/고깃집|고기집|삼겹살집/g, '삼겹'], [/막국수|잔치국수/g, '국수'],
   // 음식 종류를 넓게 말하면 메뉴 묶음 이름으로(app.js MENU_GROUPS): 닭요리·닭고기·닭집·'닭' 한 글자
   [/닭\s*요리|닭고기|닭집|(?<![가-힣])닭(?![가-힣])/g, '닭요리'], [/오리\s*요리|오리고기/g, '오리요리'],
   [/생선\s*요리/g, '생선요리'], [/돼지\s*고기(\s*요리)?|돼지\s*요리/g, '돼지고기'], [/(소|쇠)\s*고기(\s*요리)?/g, '소고기'],
@@ -142,15 +142,22 @@ function parseQuery(text, dict, items) {
   NORMALIZE.forEach(([re, to]) => { t = t.replace(re, to); });
   const out = { region: null, dong: null, upjong: '', sub: '', keyword: '', maxPrice: null, conds: [], near: false };
 
+  // 가격을 지역보다 먼저 읽고, 읽은 금액 글자는 지역 찾기에서 뺀다('이천원 이하 커피'가 경기 이천시로 풀리던 문제, 12-22 점검)
+  let tr = t;
+  for (const [re, fn] of PRICE_WORDS) {
+    const m = t.match(re);
+    if (m) { out.maxPrice = fn(m); out.vaguePrice = re === VAGUE_PRICE; if (!out.vaguePrice) tr = t.replace(m[0], ' '); break; }
+  }
+
   // 지역: 시도가 함께 나오면 그 시도 안의 시군구만 인정 (부산 중구 ≠ 서울 중구, 광주 ≠ 경기 광주시)
-  const klen = d => Math.max(...d.keys.filter(k => t.includes(k)).map(k => k.length));
-  const hitSido = dict.filter(d => d.type === 'sido' && d.keys.some(k => t.includes(k))).sort((a, b) => klen(b) - klen(a));
-  const hitSgg = dict.filter(d => d.type === 'sgg' && d.keys.some(k => t.includes(k))).sort((a, b) => klen(b) - klen(a));
+  const klen = d => Math.max(...d.keys.filter(k => tr.includes(k)).map(k => k.length));
+  const hitSido = dict.filter(d => d.type === 'sido' && d.keys.some(k => tr.includes(k))).sort((a, b) => klen(b) - klen(a));
+  const hitSgg = dict.filter(d => d.type === 'sgg' && d.keys.some(k => tr.includes(k))).sort((a, b) => klen(b) - klen(a));
   if (hitSido.length) {
     // '제주 국수'처럼 시도 이름과 같은 글자로만 잡힌 시군구(제주시)는 제외 → 시도 전체
     out.region = hitSgg.find(g => {
       const own = hitSido.find(s => s.code === g.code);
-      return own && g.keys.some(k => t.includes(k) && !own.keys.includes(k));
+      return own && g.keys.some(k => tr.includes(k) && !own.keys.includes(k));
     }) || hitSido[0];
   } else if (hitSgg.length) {
     // 같은 이름의 시군구가 여러 시도에 있으면 지금 보고 있는 시도를 우선
@@ -159,11 +166,8 @@ function parseQuery(text, dict, items) {
   }
 
   // 행정동 (현재 로드된 시도 기준)
-  const dong = [...new Set(items.map(i => i.e).filter(Boolean))].find(e => e && t.includes(e));
+  const dong = [...new Set(items.map(i => i.e).filter(Boolean))].find(e => e && tr.includes(e));
   if (dong) out.dong = dong;
-
-  // 가격
-  for (const [re, fn] of PRICE_WORDS) { const m = t.match(re); if (m) { out.maxPrice = fn(m); out.vaguePrice = re === VAGUE_PRICE; break; } }
 
   // 업종 단어와 메뉴 단어를 따로 찾는다 (각각 긴 단어 우선 → '칼국수'가 '국수'보다 먼저)
   // 업종은 사용자가 업종 단어(한식·중식·미용실…)를 말했을 때만 적용하고,
@@ -213,7 +217,7 @@ function parseQuery(text, dict, items) {
 
 function describe(p, count) {
   const bits = [];
-  if (p.near) bits.push('현재 위치 주변');
+  if (p.near) bits.push(p.nearFailed ? '위치 확인 안 됨(위치 허용이 필요해요)' : '현재 위치 주변');
   if (p.region) bits.push(p.region.type === 'sgg' ? `${p.region.sido} ${p.region.label || p.region.name}` : p.region.name);
   else if (p.keptArea) bits.push(`${p.keptArea}(보던 지역)`);
   if (p.dong) bits.push(p.dong);

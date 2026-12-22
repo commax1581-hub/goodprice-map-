@@ -92,6 +92,7 @@ function setSmartNote(msg, ms) {
 }
 function describeShort(p) {
   const b = [];
+  if (p.nearFailed) b.push('위치 확인 안 됨');
   if (p.region) b.push(p.region.label || p.region.name);
   else if (p.keptArea) b.push(`${p.keptArea}(보던 지역)`);
   if (p.upjong) b.push(ujText(p.upjong, p.sub));
@@ -186,6 +187,24 @@ async function loadSido(code) {
   fitMap();
 }
 
+/* ---------- 마지막으로 본 지역 (기기에만 저장, 12-22) ----------
+   시도·시군구 코드만 저장한다. 정확한 위치·검색어는 저장하지 않는다. 다음에 열면 그 지역으로 시작 */
+const AREA_KEY = 'lastArea';
+function saveArea() {
+  const v = S.sido + '|' + (S.sgg || '');
+  if (v === S.savedArea) return;
+  S.savedArea = v;
+  try { localStorage.setItem(AREA_KEY, v); } catch (e) { }
+}
+function savedArea() {
+  let v = ''; try { v = localStorage.getItem(AREA_KEY) || ''; } catch (e) { }
+  const [sido, sgg = ''] = v.split('|');
+  const s = S.meta.sido.find(x => x.code === sido);
+  if (!s) return null;
+  const codes = (s.sgg || []).map(([c]) => c);
+  return { sido, sgg: sgg && sgg.split(',').every(c => codes.includes(c)) ? sgg : '' };   // 없어진 구 코드면 시도 전체로
+}
+
 /* ---------- 지역 선택 ---------- */
 function renderArea() {
   const a = $('#selSido');
@@ -252,6 +271,10 @@ const isFoodUj = u => ['한식', '중식', '일식', '양식', '카페·빵'].in
 const menuGroupOf = kw => Object.keys(MENU_GROUPS).find(g => g !== kw && MENU_GROUPS[g].test(kw)) || '';
 // '회' 메뉴 판별(생선회·회국수 인정, 10회권·육회·다회용기·회관 등 제외) — 검색 규칙과 가격 표시에 같이 쓴다
 const HOE_MENU = s => /(?<![0-9육다])회(?![관사원차권의당]|비(?!빔))/.test(s || '') && !/(상회|교회|협회|회관)/.test(s || '');
+/* 같은 말 묶기: 검색어와 업소명·메뉴를 같은 표기로 맞춰 비교한다(어느 쪽으로 써도 찾게).
+   메뉴 표기 수(12-22): 짜장 984·자장 154, 돈까스 480·돈가스 195·돈카츠 10, 파마 858·펌 652 */
+const SYNONYMS = [[/자장/g, '짜장'], [/돈가스|돈카츠/g, '돈까스'], [/펌(?![프킨])/g, '파마']];
+const synNorm = s => SYNONYMS.reduce((t, [re, to]) => t.replace(re, to), s);
 const KW_RULES = {
   ...Object.fromEntries(Object.entries(MENU_GROUPS).map(([g, re]) =>
     [g, it => isFoodUj(it.u) && (re.test(it.n) || it.m.some(m => re.test(m[0] || '')))])),
@@ -261,20 +284,24 @@ const KW_RULES = {
 
 /* 카드에 보이는 가격 = 메뉴 이름과 항상 짝 (버그이력 #56)
    검색어가 있으면 그 메뉴 중 가장 싼 것, 없으면 대표 메뉴(착한가격 지정 메뉴 중 가장 싼 것 → 없으면 전체 중 가장 싼 것) */
+/* 너무 낮은 음식 가격(1원·5원·8원 — 공식 누리집 원자료에 그렇게 적힘, 12-22 점검): '가격 확인 필요'로 보이고
+   대표 가격·가격 필터·낮은 가격순에서 뺀다. 음식점만(복사 50원 같은 생활 업소 값은 그대로) */
+const priceSuspect = (it, p) => p > 0 && p < 100 && isFoodUj(it.u);
+const priceOk = (it, m) => m[1] > 0 && !priceSuspect(it, m[1]);
 function repMenu(it) {
   let best = null;
   for (const m of it.m) {
-    if (!(m[1] > 0)) continue;                           // 0원·빈 값(무료 입장료 등)은 대표 가격에서 제외
+    if (!priceOk(it, m)) continue;                       // 0원·빈 값(무료 입장료 등)·확인 필요 값은 대표 가격에서 제외
     if (!best || (m[2] && !best[2]) || (!!m[2] === !!best[2] && m[1] < best[1])) best = m;
   }
   return best;
 }
 function kwMenu(it, kw) {
   if (!kw) return null;
-  const hit = MENU_GROUPS[kw] ? n => MENU_GROUPS[kw].test(n) : kw === '회' ? HOE_MENU : n => n.toLowerCase().includes(kw);
+  const hit = MENU_GROUPS[kw] ? n => MENU_GROUPS[kw].test(n) : kw === '회' ? HOE_MENU : n => synNorm(n.toLowerCase()).includes(synNorm(kw));
   let best = null;
   for (const m of it.m) {
-    if (!(m[1] > 0) || !hit(m[0] || '')) continue;
+    if (!priceOk(it, m) || !hit(m[0] || '')) continue;
     if (!best || m[1] < best[1] || (m[1] === best[1] && m[2] && !best[2])) best = m;
   }
   return best;
@@ -328,8 +355,8 @@ function apply() {
     if (!inSgg(it)) return false;
     if (!matchCat(it, S.upjong, S.sub)) return false;
     if (kw) {
-      const hay = (it.n + ' ' + it.m.map(m => m[0]).join(' ')).toLowerCase();
-      if (KW_RULES[kw] ? !KW_RULES[kw](it) : !hay.includes(kw)) return false;
+      const hay = synNorm((it.n + ' ' + it.m.map(m => m[0]).join(' ')).toLowerCase());
+      if (KW_RULES[kw] ? !KW_RULES[kw](it) : !hay.includes(synNorm(kw))) return false;
     }
     it._sm = shownMenu(it, kw);                          // 카드 가격·가격 필터·가격순이 모두 같은 기준
     if (S.maxPrice && !(it._sm && it._sm[1] != null && it._sm[1] <= S.maxPrice)) return false;
@@ -341,13 +368,13 @@ function apply() {
   r.forEach(it => { it._d = ref ? dist(ref.y, ref.x, it.y, it.x) : null; it._op = S.sort === 'open' ? isOpenNow(it) : null; });
   r.sort(sorter(ref));
   S.filtered = r; S.page = 0;
-  $('#count').textContent = r.length.toLocaleString('ko-KR');
+  $('#count').textContent = r.length.toLocaleString('ko-KR'); $('#countUnit').hidden = false;   // 불러오기 전엔 '0곳' 대신 '불러오는 중…'
   let on = $('#openNote');                                  // 영업중 필터: 영업시간 등록 업소만 대상
   if (!on) { on = document.createElement('span'); on.id = 'openNote'; on.className = 'opennote'; $('#count').parentNode.insertBefore(on, $('#count').nextSibling.nextSibling); }
   on.textContent = S.quick.has('open') ? '(영업시간 등록 업소 중)' : '';
   // 정렬 표시: 기준 위치가 없으면 거리를 계산할 수 없으므로 '기본순'
   $('#sortBtn').textContent = SORTS[effSort(ref)] + ' ▾';
-  renderList(); renderMarkers();
+  renderList(); renderMarkers(); saveArea();
   if (typeof kbIndex !== 'undefined') kbIndex = -1;
   if (typeof renderReco === 'function') renderReco();
 }
@@ -362,7 +389,7 @@ function card(it) {
   li.innerHTML = `
     <div class="thumb ph">${upIcon(it.u)}${it.img ? `<img decoding="async" data-src="${thumb(it)}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</div>
     <div class="cbody">
-      <div class="cprice">${price != null ? won(price) + '<span class="won">원</span>' : '<span class="won">가격 정보 없음</span>'}
+      <div class="cprice">${price != null ? won(price) + '<span class="won">원</span>' : `<span class="won">${it.m.some(m => priceSuspect(it, m[1])) ? '가격 확인 필요' : '가격 정보 없음'}</span>`}
         ${menu ? `<span class="cmenu">${menu[0]}</span>${menu[2] ? '<span class="cdes">지정 메뉴</span>' : ''}` : ''}</div>
       <div class="cname">${it.n}</div>
       <div class="cmeta">
@@ -428,7 +455,7 @@ function openDetail(it) {
       <div class="menubox">
         <h4>착한가격 메뉴 ${it.m.length > 1 ? `(${it.m.length})` : ''}</h4>
         ${it.m.map(m => `<div class="menurow"><span class="mn">${m[0]}${m[2] ? '<span class="star">지정</span>' : ''}</span>
-          <span class="mp">${m[1] ? won(m[1]) + '원' : '-'}</span></div>`).join('') || '<div class="menurow muted">메뉴 정보 없음</div>'}
+          <span class="mp">${priceSuspect(it, m[1]) ? '<span class="muted" title="공식 자료의 가격이 너무 낮아 확인이 필요합니다">가격 확인 필요</span>' : m[1] ? won(m[1]) + '원' : '-'}</span></div>`).join('') || '<div class="menurow muted">메뉴 정보 없음</div>'}
       </div>
 
       <dl class="infogrid">
@@ -558,10 +585,23 @@ function fitMap() {
   if (!S.map || !S.filtered.length) return;
   const b = new kakao.maps.LatLngBounds();
   S.filtered.slice(0, 300).forEach(it => b.extend(new kakao.maps.LatLng(it.y, it.x)));
-  // 모바일: 아래 목록 시트가 가리는 만큼 여백을 줘서 보이는 영역에 맞춤
+  // 모바일: 아래 목록 시트가 가리는 만큼 아래 여백을 줘서 보이는 영역에 맞춘다.
+  // 여백 합이 지도 높이보다 크면 카카오 지도가 가장 멀리(전국) 보여 주므로(높이 680·760·850 휴대폰, 12-22 점검)
+  // ① 시트가 실제로 지도를 가리는 만큼만 ② 보이는 칸이 작으면 여백을 줄이고 ③ 시트 없이 맞춘 높이보다 한 단계 넘게 멀어지지 않게 한다
   const mobile = matchMedia('(max-width:760px)').matches;
-  const sheetH = mobile ? ($('#listpane').getBoundingClientRect().height || 0) : 0;
-  S.map.setBounds(b, 40, 40, sheetH + 30, 40);
+  const mr = $('#map').getBoundingClientRect();
+  const cover = mobile ? Math.max(0, mr.bottom - ($('#listpane').getBoundingClientRect().top || mr.bottom)) : 0;
+  const vis = mr.height - cover;                                  // 시트에 가리지 않고 보이는 지도 높이
+  const pad = vis < 220 ? 12 : 40;
+  S.map.setBounds(b, pad, pad, pad, pad);
+  const fullLevel = S.map.getLevel();                             // 시트가 없을 때 고른 지역이 다 보이는 높이
+  if (cover > 0 && vis > 2 * pad + 40) {
+    S.map.setBounds(b, pad, pad, cover + pad, pad);
+    if (S.map.getLevel() > fullLevel + 1) {                       // 보이는 칸이 너무 작아 멀어지면 한 단계까지만
+      const c = b.getSouthWest(), d = b.getNorthEast();
+      S.map.setLevel(fullLevel + 1, { anchor: new kakao.maps.LatLng((c.getLat() + d.getLat()) / 2, (c.getLng() + d.getLng()) / 2) });
+    }
+  }
   setTimeout(() => $('#research').hidden = true, 300);
 }
 
@@ -768,8 +808,10 @@ async function applyParsed(p) {
         if (typeof moveToRegionOf === 'function') await moveToRegionOf(pos.coords.latitude, pos.coords.longitude);
         setRef({ y: pos.coords.latitude, x: pos.coords.longitude }, '내 위치'); res();
       },
-      () => res(), { timeout: 6000 }));
-  }
+      () => { p.nearFailed = true; res(); }, { timeout: 6000 }));
+  } else if (p.near) p.nearFailed = true;
+  // 위치를 못 받았으면(허용 안 함·시간 초과) '현재 위치 주변'이라 하지 않고 보던 지역에서 찾았다고 알린다(12-22 점검)
+  if (p.nearFailed && !p.region) p.keptArea = sggName(S.sgg) || (S.meta.sido.find(x => x.code === S.sido) || {}).name || '';
   apply();
   // 결과가 0곳이면 조건을 하나씩 풀어서 다시 찾고, 뺀 조건을 알려준다
   p.relaxed = [];
@@ -816,7 +858,9 @@ window.addEventListener('popstate', hideDetail);
   loadNotices().then(() => { if (document.body.dataset.view === 'home') renderHome(); });
   renderChips();
   const qs = new URLSearchParams(location.search);
-  await loadSido(qs.get('s') && S.meta.sido.some(x => x.code === qs.get('s')) ? qs.get('s') : '11');
+  const last = savedArea();                 // 공유 링크(?s=)가 우선, 없으면 마지막으로 본 지역, 그것도 없으면 서울
+  if (!(qs.get('s') && S.meta.sido.some(x => x.code === qs.get('s'))) && last) { S.sido = last.sido; S.sgg = last.sgg; }
+  await loadSido(qs.get('s') && S.meta.sido.some(x => x.code === qs.get('s')) ? qs.get('s') : last ? last.sido : '11');
   renderArea();
   initMap();
   if (typeof initPC === 'function') initPC();
