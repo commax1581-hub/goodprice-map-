@@ -25,7 +25,9 @@ const groupOf = u => ['한식', '중식', '일식', '양식'].includes(u) ? u : 
 // 세부 칩 목록 [값, 이름]: 한식은 세부분류, 묶음은 원래 업종
 const subList = uj => GROUPS[uj] || (SUBS[uj] ? SUBS[uj].map(s => [s, s]) : null);
 // 업종 칩·세부 칩 조건에 맞는지 (한식 세부 칩은 세부분류로, 묶음 세부 칩은 업종으로 거른다)
+// uj는 업종 하나 또는 '한식,중식'처럼 여럿(휴대폰 지도 업종 줄, 12-23). 여럿이면 세부 업종은 보지 않는다
 function matchCat(it, uj, sub) {
+  if (uj && uj.includes(',')) return uj.split(',').includes(groupOf(it.u));
   if (uj && groupOf(it.u) !== uj) return false;
   if (sub) return GROUPS[uj] ? it.u === sub : it.s === sub;
   return true;
@@ -354,9 +356,9 @@ function apply() {
   const kw = $('#q').value.trim().toLowerCase();
   const ref = S.my || S.center;
   const rad = S.radius && S.my ? S.radius * 1000 : 0;
-  let r = S.items.filter(it => {
+  // 업종을 뺀 조건으로 먼저 거르고(휴대폰 업종 줄의 업종별 개수), 그다음 업종으로 거른다(12-23)
+  const pre = S.items.filter(it => {
     if (rad ? dist(S.my.y, S.my.x, it.y, it.x) > rad : !inSgg(it)) return false;   // 반경 모드면 구 경계를 보지 않는다
-    if (!matchCat(it, S.upjong, S.sub)) return false;
     if (kw) {
       const hay = synNorm((it.n + ' ' + it.m.map(m => m[0]).join(' ')).toLowerCase());
       if (KW_RULES[kw] ? !KW_RULES[kw](it) : !hay.includes(synNorm(kw))) return false;
@@ -368,6 +370,9 @@ function apply() {
     for (const f of S.fac) if (!it.f.includes(f)) return false;
     return true;
   });
+  S.ujCnt = {}; S.preN = pre.length;
+  pre.forEach(it => { const g = groupOf(it.u); S.ujCnt[g] = (S.ujCnt[g] || 0) + 1; });
+  let r = pre.filter(it => matchCat(it, S.upjong, S.sub));
   r.forEach(it => { it._d = ref ? dist(ref.y, ref.x, it.y, it.x) : null; it._op = S.sort === 'open' ? isOpenNow(it) : null; });
   r.sort(sorter(ref));
   S.filtered = r; S.page = 0;
@@ -380,6 +385,7 @@ function apply() {
   // 정렬 표시: 기준 위치가 없으면 거리를 계산할 수 없으므로 '기본순'
   $('#sortBtn').textContent = SORTS[effSort(ref)] + ' ▾';
   renderList(); renderMarkers(); saveArea();
+  if (typeof mAfterApply === 'function') mAfterApply();          // 휴대폰 지도 위 지역 단추·업종 개수·필터 수
   if (typeof kbIndex !== 'undefined') kbIndex = -1;
   if (typeof renderReco === 'function') renderReco();
 }
@@ -565,12 +571,13 @@ function initMap() {
   if (window.__kakaoFail || typeof kakao === 'undefined' || !kakao.maps) { $('#mapfallback').hidden = false; $('#origin').textContent = location.origin; return; }
   kakao.maps.load(() => {
     S.map = new kakao.maps.Map($('#map'), { center: new kakao.maps.LatLng(37.5665, 126.978), level: 5 });
-    S.map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
+    S.zoomCtl = new kakao.maps.ZoomControl();             // 휴대폰은 오른쪽 아래 단추 줄이 대신함(mapm.js)
+    if (!(typeof isMobile === 'function' && isMobile())) S.map.addControl(S.zoomCtl, kakao.maps.ControlPosition.RIGHT);
     S.cluster = makeCluster();
     kakao.maps.event.addListener(S.map, 'dragend', () => $('#research').hidden = false);
     kakao.maps.event.addListener(S.map, 'dragstart', () => { if (typeof onMapDragMobile === 'function') onMapDragMobile(); });
     kakao.maps.event.addListener(S.map, 'click', e => {
-      if (!S.pinMode) return;
+      if (!S.pinMode) { if (typeof closePinCard === 'function') closePinCard(); return; }
       const ll = e.latLng;
       setRef({ y: ll.getLat(), x: ll.getLng() }, '지도에서 지정한 위치');
       S.pinMode = false; $('#pinBtn').classList.remove('on');
@@ -600,22 +607,33 @@ function clusterStyles() {
 function restyleMap() {                                        // 화면 밝기가 바뀌면 마커·묶음 색도 바꿈
   if (!S.cluster) return;
   Object.keys(MK_IMG).forEach(k => delete MK_IMG[k]);
-  Object.values(S.mkCache || {}).forEach(mk => mk.setImage(markerImage(false)));
+  Object.values(S.mkCache || {}).forEach(mk => mk.setImage(markerImage(mk.__g, false)));
   S.cluster.clear(); S.cluster.setMap(null);
   S.cluster = makeCluster(); S.mkSig = null; renderMarkers();
 }
+/* 핀: 업종별 색 + 흰 선 그림(과제 38, 12-23) — 색만으로 구분하지 않게 그림도 다르다. 고른 핀은 빨강 대신 크게 */
+const PIN_COLOR = { 한식: '#1241BC', 중식: '#C2410C', 일식: '#0E7490', 양식: '#15803D', '카페·빵': '#7C4A1E', '미용·이발': '#A21CAF', 생활: '#475569' };
+const PIN_GLYPH = {                       // 30×36 핀 안 (중심 15,14) 흰 선 그림
+  한식: '<path d="M9 13h12a6 6 0 0 1-12 0z"/><path d="M11.5 10.5c0-1.6 1.6-2.6 3.5-2.6s3.5 1 3.5 2.6"/>',              // 밥그릇
+  중식: '<path d="M9 13.5h12a6 6 0 0 1-12 0z"/><path d="M12 7l3.5 5M18.5 7l-3 5"/>',                                      // 그릇+젓가락
+  일식: '<path d="M8.5 14c2.5-3.6 7.5-3.6 10 0-2.5 3.6-7.5 3.6-10 0z"/><path d="M18.5 14l3-2.6v5.2z"/>',                    // 생선
+  양식: '<path d="M11 8v4.5a1.5 1.5 0 0 0 3 0V8M12.5 8v12"/><path d="M18.5 20V8c-1.8 1-2.3 3.2-2.3 5.2h2.3"/>',             // 포크·나이프
+  '카페·빵': '<path d="M9.5 11h9v3.5a4.5 4.5 0 0 1-9 0z"/><path d="M18.5 12h1a1.8 1.8 0 0 1 0 3.6h-1.3"/>',                   // 잔
+  '미용·이발': '<circle cx="11" cy="17.5" r="2"/><circle cx="19" cy="17.5" r="2"/><path d="M12.4 16L19 8M17.6 16L11 8"/>',     // 가위
+  생활: '<path d="M8.5 14.5l6.5-6 6.5 6M10.5 13v7h9v-7"/>',                                                                // 집
+};
 const MK_IMG = {};
-function markerImage(sel) {
-  const k = sel ? 'sel' : 'def';
+function markerImage(g, sel) {
+  g = PIN_COLOR[g] ? g : '생활';
+  const k = g + (sel ? ':sel' : '');
   if (MK_IMG[k]) return MK_IMG[k];
-  const fill = sel ? '#E03131' : isDark() ? '#2453C7' : LOGO_BLUE;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sel ? 40 : 30}" height="${sel ? 48 : 36}" viewBox="0 0 30 36">
-    <path d="M15 35C15 35 27 22.5 27 14A12 12 0 1 0 3 14c0 8.5 12 21 12 21z" fill="${fill}" stroke="#fff" stroke-width="2.5"/>
-    <circle cx="15" cy="14" r="4.5" fill="#fff"/></svg>`;
+  const w = sel ? 42 : 30, h = sel ? 50 : 36;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 30 36">
+    <path d="M15 35C15 35 27 22.5 27 14A12 12 0 1 0 3 14c0 8.5 12 21 12 21z" fill="${PIN_COLOR[g]}" stroke="#fff" stroke-width="${sel ? 2 : 2.5}"/>
+    <g fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[g]}</g></svg>`;
   MK_IMG[k] = new kakao.maps.MarkerImage(
     'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg))),
-    new kakao.maps.Size(sel ? 40 : 30, sel ? 48 : 36),
-    { offset: new kakao.maps.Point(sel ? 20 : 15, sel ? 48 : 36) });
+    new kakao.maps.Size(w, h), { offset: new kakao.maps.Point(w / 2, h) });
   return MK_IMG[k];
 }
 function renderMarkers() {
@@ -625,8 +643,12 @@ function renderMarkers() {
   const ms = S.filtered.map(it => {             // 묶음(클러스터)이 처리하므로 전부 표시
     let mk = S.mkCache[it.i];
     if (!mk) {
-      mk = new kakao.maps.Marker({ position: new kakao.maps.LatLng(it.y, it.x), title: it.n, image: markerImage(false) });
-      kakao.maps.event.addListener(mk, 'click', () => openDetail(it));
+      const g = groupOf(it.u);
+      mk = new kakao.maps.Marker({ position: new kakao.maps.LatLng(it.y, it.x), title: it.n, image: markerImage(g, false) });
+      mk.__g = g;
+      kakao.maps.event.addListener(mk, 'click', () => {     // 휴대폰: 작은 카드 먼저(지도가 가려지지 않게), PC: 바로 상세
+        if (typeof showPinCard === 'function' && isMobile()) showPinCard(it); else openDetail(it);
+      });
       S.mkCache[it.i] = mk;
     }
     S.markerById[it.i] = mk;
@@ -643,11 +665,11 @@ function renderMarkers() {
 function highlightMarker(id) {
   if (!S.markerById) return;
   if (S.selMarkerId && S.markerById[S.selMarkerId]) {
-    S.markerById[S.selMarkerId].setImage(markerImage(false));
+    S.markerById[S.selMarkerId].setImage(markerImage(S.markerById[S.selMarkerId].__g, false));
     S.markerById[S.selMarkerId].setZIndex(1);
   }
   const mk = S.markerById[id];
-  if (mk) { mk.setImage(markerImage(true)); mk.setZIndex(20); }
+  if (mk) { mk.setImage(markerImage(mk.__g, true)); mk.setZIndex(20); }
   S.selMarkerId = id;
 }
 function fitMap() {
@@ -660,12 +682,16 @@ function fitMap() {
   const mobile = matchMedia('(max-width:760px)').matches;
   const mr = $('#map').getBoundingClientRect();
   const cover = mobile ? Math.max(0, mr.bottom - ($('#listpane').getBoundingClientRect().top || mr.bottom)) : 0;
-  const vis = mr.height - cover;                                  // 시트에 가리지 않고 보이는 지도 높이
+  // 휴대폰 지도(12-23): 위에 뜬 검색·업종 두 줄과 오른쪽 단추 줄만큼도 비켜서 맞춘다
+  const fl = mobile && $('#mfloat'), mb = mobile && $('#mbtns');
+  const topC = fl && fl.offsetParent ? Math.max(0, fl.getBoundingClientRect().bottom - mr.top) : 0;
+  const rightC = mb && mb.offsetParent ? Math.max(0, mr.right - mb.getBoundingClientRect().left) : 0;
+  const vis = mr.height - cover - topC;                           // 가리지 않고 보이는 지도 높이
   const pad = vis < 220 ? 12 : 40;
-  S.map.setBounds(b, pad, pad, pad, pad);
+  S.map.setBounds(b, pad + topC, pad + rightC, pad, pad);
   const fullLevel = S.map.getLevel();                             // 시트가 없을 때 고른 지역이 다 보이는 높이
   if (cover > 0 && vis > 2 * pad + 40) {
-    S.map.setBounds(b, pad, pad, cover + pad, pad);
+    S.map.setBounds(b, pad + topC, pad + rightC, cover + pad, pad);
     if (S.map.getLevel() > fullLevel + 1) {                       // 보이는 칸이 너무 작아 멀어지면 한 단계까지만
       const c = b.getSouthWest(), d = b.getNorthEast();
       S.map.setLevel(fullLevel + 1, { anchor: new kakao.maps.LatLng((c.getLat() + d.getLat()) / 2, (c.getLng() + d.getLng()) / 2) });
@@ -706,6 +732,7 @@ function renderFilterModal() {
     <div class="fgroup"><h4>편의시설</h4><div class="chips" id="fFacs">
       ${facs.map(f => `<button class="chip" data-fac="${f}" aria-pressed="${S.fac.has(f)}">${f}</button>`).join('')}
     </div></div>`;
+  if (typeof mFilterExtra === 'function' && isMobile()) mFilterExtra();   // 휴대폰: 정렬·빠른 조건·세부 업종도 필터 안에(12-23)
   $('#fPrice').oninput = e => {
     const v = +e.target.value;
     $('#fPriceLabel').textContent = v ? won(v) + '원 이하' : '제한 없음';
@@ -816,7 +843,7 @@ function bind() {
     apply();
   };
   $('#moreFilter').onclick = () => { renderFilterModal(); $('#filterModal').hidden = false; };
-  $('#closeFilter').onclick = () => $('#filterModal').hidden = true;
+  $('#closeFilter').onclick = () => { $('#filterModal').hidden = true; if (typeof mCloseOv === 'function') mCloseOv('filter'); };
   $('#resetFilter').onclick = () => {
     document.querySelectorAll('#fFacs [aria-pressed]').forEach(b => b.setAttribute('aria-pressed', 'false'));
     $('#fPrice').value = 0; $('#fPriceLabel').textContent = '제한 없음';
@@ -826,7 +853,9 @@ function bind() {
     S.maxPrice = +$('#fPrice').value || null;
     $('#priceChip').textContent = (S.maxPrice ? won(S.maxPrice) + '원 이하' : '가격') + ' ▾';
     $('#priceChip').classList.toggle('on', !!S.maxPrice);
+    if (typeof mFilterApply === 'function' && isMobile()) mFilterApply();
     $('#filterModal').hidden = true; filterCount(); apply();
+    if (typeof mCloseOv === 'function') mCloseOv('filter');
   };
   // 모바일 목록 시트·앱 안 브라우저 안내 (mobile.js)
   if (typeof initMobile === 'function') initMobile();
@@ -930,7 +959,7 @@ function hideDetail() {
   const wasShared = S.sel && S.sel.i === S.refShop;
   el.hidden = true; S.sel = null; S.detailFrom = null; syncUrl(null); closeSortMenu();
   if (S.selMarkerId && S.markerById[S.selMarkerId]) {
-    S.markerById[S.selMarkerId].setImage(markerImage(false)); S.selMarkerId = null;
+    S.markerById[S.selMarkerId].setImage(markerImage(S.markerById[S.selMarkerId].__g, false)); S.selMarkerId = null;
   }
   if (wasShared) {                       // 공유 링크로 연 업소를 닫으면 그 업소 가까운 곳 목록(#35)
     if (typeof setSheet === 'function' && isMobile()) setSheet('half');
@@ -947,6 +976,7 @@ window.addEventListener('popstate', e => {
     openDetail(it, { nav: true }); return;
   }
   hideDetail(); closeSortMenu();
+  if (typeof mSyncState === 'function') mSyncState(st);          // 휴대폰 지도: 핀 카드·전체보기·지역/필터 시트를 기록대로
   const v = st.view || 'home';
   if (v !== document.body.dataset.view) showView(v, { nav: true, scroll: st.scroll });
 });

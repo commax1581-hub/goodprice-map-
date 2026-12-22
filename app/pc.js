@@ -48,7 +48,7 @@ let hoverId = null;
 function hoverMarker(id, on) {
   if (!S.markerById || typeof kakao === 'undefined') return;
   if (hoverId && hoverId !== S.selMarkerId && S.markerById[hoverId]) {
-    S.markerById[hoverId].setImage(markerImage(false)); S.markerById[hoverId].setZIndex(1);
+    S.markerById[hoverId].setImage(markerImage(S.markerById[hoverId].__g, false)); S.markerById[hoverId].setZIndex(1);
   }
   hoverId = on ? id : null;
   const mk = S.markerById[id];

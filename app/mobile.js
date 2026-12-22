@@ -34,6 +34,7 @@ function setSheet(s) {
   pane.classList.toggle('expanded', s === 'full');
   pane.classList.toggle('collapsed', s === 'mini');
   S.sheet = s;
+  if (s === 'mini' && typeof miniHeight === 'function') miniHeight(); else pane.style.height = '';   // 작게 = 업소 한 곳 높이(12-23)
   const b = $('#sheetBtn');
   if (b) b.textContent = s === 'mini' ? '☰ 목록 보기' : '🗺 지도 보기';
 }
@@ -175,4 +176,5 @@ function initMobile() {
   if (LS.get('installed') !== '1' && (matchMedia('(display-mode: standalone)').matches || navigator.standalone)) LS.set('installed', '1');
   inAppBanner();
   initSheet();
+  if (typeof buildMapMobile === 'function') buildMapMobile();   // 휴대폰 지도: 위 두 줄·오른쪽 단추·핀 카드(mapm.js)
 }

@@ -216,6 +216,7 @@ function showView(v, o = {}) {
     history.pushState({ view: v, d: (st.d || 0) + 1, root: st.root || prev }, '', location.href);
   }
   document.body.dataset.view = v;
+  if (typeof mOnView === 'function') mOnView(v);
   if (v === 'home') renderHome();
   if (v === 'saved' || v === 'recent') renderList2(v);
   if (v === 'more') renderMore();
