@@ -370,7 +370,7 @@ function apply() {
   r.forEach(it => { it._d = ref ? dist(ref.y, ref.x, it.y, it.x) : null; it._op = S.sort === 'open' ? isOpenNow(it) : null; });
   r.sort(sorter(ref));
   S.filtered = r; S.page = 0;
-  $('#count').textContent = r.length.toLocaleString('ko-KR'); $('#countUnit').hidden = false;   // 불러오기 전엔 '0곳' 대신 '불러오는 중…'
+  $('#count').textContent = r.length.toLocaleString('ko-KR'); const cu = $('#countUnit'); if (cu) cu.hidden = false;   // 옛 index.html이 캐시에 남아 새 app.js와 섞여도 멈추지 않게(배포 직후 12-22 확인)   // 불러오기 전엔 '0곳' 대신 '불러오는 중…'
   let on = $('#openNote');                                  // 영업중 필터: 영업시간 등록 업소만 대상
   if (!on) { on = document.createElement('span'); on.id = 'openNote'; on.className = 'opennote'; $('#count').parentNode.insertBefore(on, $('#count').nextSibling.nextSibling); }
   on.textContent = S.quick.has('open') ? '(영업시간 등록 업소 중)' : '';
