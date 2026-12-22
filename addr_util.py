@@ -79,7 +79,10 @@ def _query(kw):
                                           'keyword': kw, 'resultType': 'json'}, timeout=10)
             j = r.json()['results']
             if j['common']['errorCode'] != '0':
-                return None, j['common']['errorMessage']
+                msg = j['common']['errorMessage']
+                if '승인키' in msg or 'confmKey' in msg:     # 키 만료·미승인은 몇 번을 물어도 같다 → 바로 멈춤(#62)
+                    raise SystemExit(f'도로명주소 API 키 문제로 멈춤: {msg} — .env의 키를 새로 받아 바꾼 뒤 다시 실행')
+                return None, msg
             return j['juso'], ''
         except Exception as e:
             time.sleep(1); err = str(e)[:40]
